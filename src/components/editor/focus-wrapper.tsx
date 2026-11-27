@@ -21,7 +21,14 @@ function getFocusableChildren(element: HTMLElement) {
 // Wraps an element (i.e. the Monaco editor), and blocks focusing it directly in the tab order.
 // This is necessary for elements which capture tab/shift-tab for some other use (as Monaco does).
 // Focus can be explicitly given by pressing Enter, or removed with Escape.
-export const FocusWrapper = (p: { children: React.ReactNode, className?: string }) => {
+export const FocusWrapper = (p: {
+    children: React.ReactNode,
+    className?: string,
+    // Renders a plain container instead, for children that don't capture tab/shift-tab
+    disabled?: boolean
+}) => {
+    if (p.disabled) return <div className={p.className}>{ p.children }</div>;
+
     return <div
         className={p.className}
         aria-label='Press enter to focus this editor, and use escape to unfocus it later'

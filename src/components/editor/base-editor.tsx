@@ -431,22 +431,14 @@ class BaseEditor extends React.Component<EditorProps> {
             ...this.props.options
         };
 
-        if (!options.readOnly) {
-            return <EditorFocusWrapper>
-                <MonacoEditor
-                    {...this.props}
-                    options={options}
-                    editorDidMount={this.onEditorDidMount}
-                />
-            </EditorFocusWrapper>;
-        } else {
-            // Read-only editors don't capture tab/shift-tab, so don't need
-            // any special focus management.
-            return <MonacoEditor
+        // Read-only editors don't capture tab/shift-tab, so don't need focus management. We keep
+        // the same structure regardless, so toggling read-only never remounts the editor.
+        return <EditorFocusWrapper disabled={!!options.readOnly}>
+            <MonacoEditor
                 {...this.props}
                 options={options}
                 editorDidMount={this.onEditorDidMount}
-            />;
-        }
+            />
+        </EditorFocusWrapper>;
     }
 }

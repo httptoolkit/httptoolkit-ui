@@ -86,7 +86,7 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
             const editor = this.editor;
             if (!editor) return;
 
-            this.syncValue();
+            this.syncValue(prevProps);
             const model = editor.getModel();
 
             if (model && prevProps.language !== language) {
@@ -114,13 +114,22 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
         // as an edit, so it can be undone. New documents get a new model, because replacing all
         // content with an edit is slow for large documents, and Monaco retains all replaced text
         // in the model until it's disposed.
-        private syncValue() {
+        private syncValue(prevProps: MonacoEditorProps) {
             const editor = this.editor;
             const model = editor?.getModel();
             if (!editor || !model) return;
 
             const { value, contentId, options } = this.props;
-            if (value == null) return;
+            if (value == null) {
+                // Typically our portal has been detached. Read-only content can always be shown
+                // again later, so we drop it rather than retaining it, but we keep editable
+                // content (and its undo history) until we're reattached.
+                if (prevProps.options?.readOnly && model.getValueLength() > 0) {
+                    this.replaceModel('');
+                    this.lastValue = undefined;
+                }
+                return;
+            }
 
             const isNewDocument = !!options?.readOnly || contentId !== this.lastContentId;
             this.lastContentId = contentId;
@@ -131,10 +140,7 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
             if (value.length === model.getValueLength() && value === model.getValue()) return;
 
             if (isNewDocument) {
-                const newModel = monaco.editor.createModel(value, this.props.language);
-                editor.setModel(newModel);
-                // The original model is owned & disposed by the editor, but later ones are ours:
-                if (!model.isDisposed()) model.dispose();
+                this.replaceModel(value);
             } else {
                 this.preventTriggerChangeEvent = true;
                 editor.pushUndoStop();
@@ -145,6 +151,14 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
                 editor.pushUndoStop();
                 this.preventTriggerChangeEvent = false;
             }
+        }
+
+        private replaceModel(value: string) {
+            const editor = this.editor!;
+            const oldModel = editor.getModel();
+            editor.setModel(monaco.editor.createModel(value, this.props.language));
+            // The original model is owned & disposed by the editor, but later ones are ours:
+            if (oldModel && !oldModel.isDisposed()) oldModel.dispose();
         }
 
         componentWillUnmount() {

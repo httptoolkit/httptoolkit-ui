@@ -127,9 +127,25 @@ describe('Editor', function () {
         expect(modelB.canUndo()).to.equal(false);
     });
 
-    it('should keep editable content and undo history whilst its portal is detached', () => {
-        const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
-        const render = (attached: boolean, value: string) => ReactDOM.render(
+    it('should keep the same editor when toggling read-only', () => {
+        renderEditor({ contentId: 'a', value: 'content', readOnly: true });
+        const editorElement = container.querySelector('.react-monaco-editor-container');
+        const [model] = getModelFor('content');
+
+        renderEditor({ contentId: 'a', value: 'content' });
+        renderEditor({ contentId: 'a', value: 'content', readOnly: true });
+
+        expect(container.querySelector('.react-monaco-editor-container')).to.equal(editorElement);
+        expect(model.isDisposed()).to.equal(false);
+    });
+
+    function renderPortal(
+        node: portals.HtmlPortalNode<typeof SelfSizedEditor>,
+        attached: boolean,
+        value: string,
+        readOnly: boolean
+    ) {
+        ReactDOM.render(
             <Provider uiStore={uiStore}>
                 <ThemeProvider theme={lightTheme}>
                     <div>
@@ -141,12 +157,36 @@ describe('Editor', function () {
                             contentId='request'
                             language='text'
                             value={value}
+                            options={readOnly ? { readOnly: true } : {}}
                         /> }
                     </div>
                 </ThemeProvider>
             </Provider>,
             container
         );
+    }
+
+    it('should drop read-only content whilst its portal is detached', () => {
+        const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
+        const render = (attached: boolean) => renderPortal(node, attached, 'read-only body', true);
+
+        render(true);
+        const editorElement = container.querySelector('.react-monaco-editor-container');
+        const [model] = getModelFor('read-only body');
+
+        render(false);
+        expect(model.isDisposed()).to.equal(true);
+        expect(getModelFor('read-only body').length).to.equal(0);
+
+        render(true);
+        expect(getModelFor('read-only body').length).to.equal(1);
+        expect(container.querySelector('.react-monaco-editor-container')).to.equal(editorElement);
+    });
+
+    it('should keep editable content and undo history whilst its portal is detached', () => {
+        const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
+        const render = (attached: boolean, value: string) =>
+            renderPortal(node, attached, value, false);
 
         render(true, 'original');
         const [model] = getModelFor('original');
