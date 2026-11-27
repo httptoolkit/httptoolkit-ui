@@ -183,6 +183,53 @@ describe('Editor', function () {
         expect(container.querySelector('.react-monaco-editor-container')).to.equal(editorElement);
     });
 
+    function renderCapturingEditor(render: () => void) {
+        let editor: monaco.editor.ICodeEditor | undefined;
+        const subscription = monaco.editor.onDidCreateEditor((e) => { editor = e; });
+        try {
+            render();
+        } finally {
+            subscription.dispose();
+        }
+        return editor!;
+    }
+
+    it('should not lay out whilst its portal is detached', () => {
+        const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
+        const editor = renderCapturingEditor(() =>
+            renderPortal(node, true, 'some content', true)
+        );
+        const attachedWidth = editor.getLayoutInfo().width;
+
+        renderPortal(node, false, 'some content', true);
+
+        expect(attachedWidth).to.be.greaterThan(100);
+        expect(editor.getLayoutInfo().width).to.equal(attachedWidth);
+    });
+
+    it('should lay out before showing new content, if resized whilst detached', () => {
+        const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
+        const editor = renderCapturingEditor(() =>
+            renderPortal(node, true, 'first content', true)
+        );
+        const originalWidth = editor.getLayoutInfo().width;
+        renderPortal(node, false, 'first content', true);
+        container.style.width = '400px';
+
+        let widthWhenShown: number | undefined;
+        const subscription = editor.onDidChangeModel(() => {
+            widthWhenShown = editor.getLayoutInfo().width;
+        });
+        try {
+            renderPortal(node, true, 'second content', true);
+        } finally {
+            subscription.dispose();
+        }
+
+        expect(editor.getLayoutInfo().width).to.be.lessThan(originalWidth);
+        expect(widthWhenShown).to.equal(editor.getLayoutInfo().width);
+    });
+
     it('should keep editable content and undo history whilst its portal is detached', () => {
         const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
         const render = (attached: boolean, value: string) =>

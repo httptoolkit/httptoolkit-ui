@@ -236,7 +236,8 @@ class BaseEditor extends React.Component<EditorProps> {
     }
 
     public relayout() {
-        if (this.editor) {
+        // Skip layout while detached/hidden (tiny width can make this very expensive)
+        if (this.editor && this.editor.getContainerDomNode().offsetWidth > 0) {
             try {
                 this.editor.layout();
             } catch (e) {
