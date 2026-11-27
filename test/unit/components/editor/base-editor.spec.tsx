@@ -1,6 +1,7 @@
 import * as React from 'react';
 import * as ReactDOM from 'react-dom';
 import { Provider } from 'mobx-react';
+import * as portals from 'react-reverse-portal';
 
 import { expect } from '../../../test-setup';
 
@@ -99,6 +100,71 @@ describe('Editor', function () {
         expect(model.getValue()).to.equal('hello world');
     });
 
+    it('should replace the model for each new read-only value', () => {
+        renderEditor({ contentId: 'a', value: 'first body', readOnly: true });
+        const [firstModel] = getModelFor('first body');
+
+        renderEditor({ contentId: 'a', value: 'second body', readOnly: true });
+        const [secondModel] = getModelFor('second body');
+
+        expect(firstModel.isDisposed()).to.equal(true);
+        expect(secondModel).not.to.equal(firstModel);
+        expect(secondModel.canUndo()).to.equal(false);
+
+        renderEditor({ contentId: 'b', value: 'third body', readOnly: true });
+        expect(secondModel.isDisposed()).to.equal(true);
+        expect(getModelFor('third body').length).to.equal(1);
+    });
+
+    it('should replace the model when editable content changes id', () => {
+        renderEditor({ contentId: 'a', value: 'doc a' });
+        const [modelA] = getModelFor('doc a');
+
+        renderEditor({ contentId: 'b', value: 'doc b' });
+        const [modelB] = getModelFor('doc b');
+
+        expect(modelA.isDisposed()).to.equal(true);
+        expect(modelB.canUndo()).to.equal(false);
+    });
+
+    it('should keep editable content and undo history whilst its portal is detached', () => {
+        const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
+        const render = (attached: boolean, value: string) => ReactDOM.render(
+            <Provider uiStore={uiStore}>
+                <ThemeProvider theme={lightTheme}>
+                    <div>
+                        <portals.InPortal node={node}>
+                            <SelfSizedEditor contentId={null} />
+                        </portals.InPortal>
+                        { attached && <portals.OutPortal<typeof SelfSizedEditor>
+                            node={node}
+                            contentId='request'
+                            language='text'
+                            value={value}
+                        /> }
+                    </div>
+                </ThemeProvider>
+            </Provider>,
+            container
+        );
+
+        render(true, 'original');
+        const [model] = getModelFor('original');
+        render(true, 'edited');
+        expect(model.canUndo()).to.equal(true);
+
+        render(false, 'edited');
+        render(true, 'edited');
+        expect(model.isDisposed()).to.equal(false);
+        expect(model.getValue()).to.equal('edited');
+        expect(model.canUndo()).to.equal(true);
+
+        render(false, 'edited');
+        render(true, 'edited again');
+        expect(model.isDisposed()).to.equal(false);
+        expect(model.getValue()).to.equal('edited again');
+    });
+
     it('should update the language', () => {
         renderEditor({ contentId: 'a', value: '{}', language: 'text' });
         renderEditor({ contentId: 'a', value: '{}', language: 'json' });
@@ -110,6 +176,16 @@ describe('Editor', function () {
     it('should dispose its model on unmount', () => {
         renderEditor({ contentId: 'a', value: 'unmounted content', readOnly: true });
         const [model] = getModelFor('unmounted content');
+
+        ReactDOM.unmountComponentAtNode(container);
+
+        expect(model.isDisposed()).to.equal(true);
+    });
+
+    it('should dispose a replacement model on unmount', () => {
+        renderEditor({ contentId: 'a', value: 'first content', readOnly: true });
+        renderEditor({ contentId: 'a', value: 'replacement content', readOnly: true });
+        const [model] = getModelFor('replacement content');
 
         ReactDOM.unmountComponentAtNode(container);
 

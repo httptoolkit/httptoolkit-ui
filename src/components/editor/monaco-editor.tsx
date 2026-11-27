@@ -6,6 +6,8 @@ export interface MonacoEditorProps {
     height?: string | number;
     value?: string | null;
     defaultValue?: string;
+    // Identifies the document shown. A new id means a new document, rather than an edit.
+    contentId?: string | null;
     language?: string;
     theme?: string | null;
     className?: string | null;
@@ -43,6 +45,11 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
         // Set whilst we update the content ourselves, so we don't report that as a change
         private preventTriggerChangeEvent = false;
 
+        // The last value & content id applied to or emitted from the editor. Tracked here rather
+        // than read from props, because portals reset props to {} whilst detached.
+        private lastValue: string | null | undefined = undefined;
+        private lastContentId: string | null | undefined = undefined;
+
         private assignRef = (component: HTMLDivElement | null) => {
             this.containerElement = component;
         };
@@ -50,7 +57,9 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
         componentDidMount() {
             if (!this.containerElement) return;
 
-            const { value, defaultValue, language, className, theme, options } = this.props;
+            const { value, defaultValue, language, className, theme, options, contentId } = this.props;
+            this.lastValue = value;
+            this.lastContentId = contentId;
 
             this.editor = monaco.editor.create(this.containerElement, {
                 value: value ?? defaultValue,
@@ -65,27 +74,20 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
             const editor = this.editor;
             this.contentChangeSubscription = editor.onDidChangeModelContent((event) => {
                 if (!this.preventTriggerChangeEvent) {
-                    this.props.onChange?.(editor.getValue(), event);
+                    const newValue = editor.getValue();
+                    this.lastValue = newValue;
+                    this.props.onChange?.(newValue, event);
                 }
             });
         }
 
         componentDidUpdate(prevProps: MonacoEditorProps) {
-            const { value, language, theme, height, options, width, className } = this.props;
+            const { language, theme, height, options, width, className } = this.props;
             const editor = this.editor;
             if (!editor) return;
-            const model = editor.getModel();
 
-            if (model && value != null && value !== model.getValue()) {
-                this.preventTriggerChangeEvent = true;
-                editor.pushUndoStop();
-                model.pushEditOperations([], [{
-                    range: model.getFullModelRange(),
-                    text: value
-                }], () => null);
-                editor.pushUndoStop();
-                this.preventTriggerChangeEvent = false;
-            }
+            this.syncValue();
+            const model = editor.getModel();
 
             if (model && prevProps.language !== language) {
                 monaco.editor.setModelLanguage(model, language!);
@@ -107,9 +109,48 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
             }
         }
 
+        // Read-only content is never edited in place, so any new value is a new document. Editable
+        // content is a new document only if its content id changes - otherwise we apply the change
+        // as an edit, so it can be undone. New documents get a new model, because replacing all
+        // content with an edit is slow for large documents, and Monaco retains all replaced text
+        // in the model until it's disposed.
+        private syncValue() {
+            const editor = this.editor;
+            const model = editor?.getModel();
+            if (!editor || !model) return;
+
+            const { value, contentId, options } = this.props;
+            if (value == null) return;
+
+            const isNewDocument = !!options?.readOnly || contentId !== this.lastContentId;
+            this.lastContentId = contentId;
+
+            if (value === this.lastValue) return;
+            this.lastValue = value;
+
+            if (value.length === model.getValueLength() && value === model.getValue()) return;
+
+            if (isNewDocument) {
+                const newModel = monaco.editor.createModel(value, this.props.language);
+                editor.setModel(newModel);
+                // The original model is owned & disposed by the editor, but later ones are ours:
+                if (!model.isDisposed()) model.dispose();
+            } else {
+                this.preventTriggerChangeEvent = true;
+                editor.pushUndoStop();
+                model.pushEditOperations([], [{
+                    range: model.getFullModelRange(),
+                    text: value
+                }], () => null);
+                editor.pushUndoStop();
+                this.preventTriggerChangeEvent = false;
+            }
+        }
+
         componentWillUnmount() {
-            // The editor owns its model (created with the editor), so this disposes both
+            const model = this.editor?.getModel();
             this.editor?.dispose();
+            if (model && !model.isDisposed()) model.dispose();
             this.contentChangeSubscription?.dispose();
         }
 
