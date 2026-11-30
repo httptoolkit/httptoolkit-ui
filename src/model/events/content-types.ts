@@ -219,7 +219,6 @@ export function getCompatibleTypes(
     // Format non-JSON-records as JSON-records, if it looks like it might be
     if (!availableTypes.has('json-records') && isProbablyJsonRecords(body)) {
         availableTypes.add('json-records');
-        preferredType = 'json-records';
 
         if (isCommonDefaultType) {
             preferredType = 'json-records';

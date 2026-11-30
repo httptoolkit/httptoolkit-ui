@@ -3,6 +3,8 @@ import {
     SyntaxKind as JsonSyntaxKind
 } from 'jsonc-parser';
 
+import { isProbablyUtf8 } from './buffer';
+
 const JSON_START_REGEX = /^\s*[\[\{tfn"\d-]/; // Optional whitespace, then start array/object/true/false/null/string/number
 
 const JSON_TEXT_SEQ_START_REGEX = /^\u001E\s*[\[\{]/; // Record separate, optional whitespace, then array/object
@@ -18,7 +20,8 @@ export const isProbablyJson = (text: Buffer | undefined) => {
     if (!text || text.length < 2) return false;
 
     const startChunk = text.subarray(0, 6).toString('utf8');
-    return JSON_START_REGEX.test(startChunk);
+    // JSON must be UTF-8, which also rules out binary data that happens to start like JSON:
+    return JSON_START_REGEX.test(startChunk) && isProbablyUtf8(text);
 }
 
 export const isProbablyJsonRecords = (text: Buffer | undefined) => {
@@ -33,13 +36,13 @@ export const isProbablyJsonRecords = (text: Buffer | undefined) => {
 
     if (JSON_TEXT_SEQ_START_REGEX.test(startChunk)) {
         // JSON text sequence: https://www.rfc-editor.org/rfc/rfc7464.html
-        return true;
+        return isProbablyUtf8(text);
     }
 
     if (SIGNALR_HUB_START_REGEX.test(startChunk) && SIGNALR_HUB_END_REGEX.test(endChunk)) {
         // SignalR hub protocol:
         // https://github.com/dotnet/aspnetcore/blob/v9.0.8/src/SignalR/docs/specs/HubProtocol.md
-        return true;
+        return isProbablyUtf8(text);
     }
 
     if (
@@ -50,7 +53,7 @@ export const isProbablyJsonRecords = (text: Buffer | undefined) => {
         JSON_LINES_INNER_REGEX.test(text.subarray(0, JSON_LINES_SCAN_LIMIT).toString('utf8'))
     ) {
         // JSON Lines or NDJSON: https://jsonlines.org/
-        return true;
+        return isProbablyUtf8(text);
     }
 
     return false;

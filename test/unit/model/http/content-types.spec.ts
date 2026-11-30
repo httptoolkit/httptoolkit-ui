@@ -209,6 +209,23 @@ describe('Content type parsing', () => {
             });
         });
 
+        it('should detect & override default for JSON declared as binary data', () => {
+            const cts = getCompatibleTypes('raw', 'application/octet-stream', Buffer.from('{"hello": "world"}', 'ascii'));
+            expect(cts).to.deep.equal({
+                preferredContentType: 'json',
+                availableContentTypes: ['raw', 'json', 'text']
+            });
+        });
+
+        it('should not offer JSON for binary data with a JSON-like first byte', () => {
+            const binary = Buffer.from([0x7B, 0xFF, 0xFE, 0x80, 0x00, 0x9C, 0xC3, 0x28, 0xA0, 0xA1]);
+            const cts = getCompatibleTypes('raw', 'application/octet-stream', binary);
+            expect(cts).to.deep.equal({
+                preferredContentType: 'raw',
+                availableContentTypes: ['raw', 'text']
+            });
+        });
+
         it('should detect & override default for undeclared JSON records', () => {
             const cts = getCompatibleTypes('text', 'text/plain', Buffer.from('{"hello": "world"}\n[]\n', 'ascii'));
             expect(cts).to.deep.equal({

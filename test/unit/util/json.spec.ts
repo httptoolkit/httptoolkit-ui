@@ -1,6 +1,6 @@
 import { expect } from "chai";
 
-import { formatJson } from "../../../src/util/json";
+import { formatJson, isProbablyJson, isProbablyJsonRecords } from "../../../src/util/json";
 
 describe("JSON formatting", () => {
 
@@ -349,6 +349,30 @@ true
 
         expect(JSON.parse(result)).to.have.length(20_000);
         expect(duration).to.be.lessThan(2000);
+    });
+
+});
+
+describe("JSON detection", () => {
+
+    const invalidUtf8 = Buffer.from([0xFF, 0xFE, 0x80, 0x9C, 0xC3, 0x28]);
+
+    it("detects JSON", () => {
+        expect(isProbablyJson(Buffer.from('{"hello": "world"}'))).to.equal(true);
+    });
+
+    it("does not detect binary data starting with a JSON-like character as JSON", () => {
+        expect(isProbablyJson(Buffer.concat([Buffer.from('{'), invalidUtf8]))).to.equal(false);
+    });
+
+    it("detects JSON records", () => {
+        expect(isProbablyJsonRecords(Buffer.from('{"a": 1}\n{"b": 2}\n'))).to.equal(true);
+    });
+
+    it("does not detect binary data shaped like JSON records as JSON records", () => {
+        expect(isProbablyJsonRecords(Buffer.concat([
+            Buffer.from('{"a": 1}\n{'), invalidUtf8, Buffer.from('}\n')
+        ]))).to.equal(false);
     });
 
 });
