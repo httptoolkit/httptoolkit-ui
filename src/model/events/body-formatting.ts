@@ -56,6 +56,11 @@ const buildAsyncRenderer = (formatKey: WorkerFormatterKey) =>
         formatBufferAsync(input, formatKey, headers)
     );
 
+// Formatting large JSON can be expensive in memory. We match our limit to Monaco's large file
+// threshold. Below this unformatted JSON is often a single line which also has rendering
+// problems in Monaco anyway.
+export const MAX_JSON_FORMAT_SIZE = 20 * 1024 * 1024;
+
 // Hex is shown in lines of 16 bytes, and Monaco stops syntax highlighting entirely above
 // 300k lines, so this limit keeps all hex highlighted.
 export const MAX_HEX_FORMAT_SIZE = 4 * 1024 * 1024;
@@ -136,6 +141,8 @@ export const Formatters: { [key in ViewableContentType]: Formatter } = {
             if (input.byteLength < 10_000) {
                 const inputAsString = bufferToString(input);
                 return formatJson(inputAsString, { formatRecords: false });
+            } else if (input.byteLength > MAX_JSON_FORMAT_SIZE) {
+                return bufferToString(input);
             } else {
                 return observablePromise(
                     formatBufferAsync(input, 'json', headers)
@@ -151,6 +158,8 @@ export const Formatters: { [key in ViewableContentType]: Formatter } = {
             if (input.byteLength < 10_000) {
                 const inputAsString = bufferToString(input);
                 return formatJson(inputAsString, { formatRecords: true });
+            } else if (input.byteLength > MAX_JSON_FORMAT_SIZE) {
+                return bufferToString(input);
             } else {
                 return observablePromise(
                     formatBufferAsync(input, 'json-records', headers)
