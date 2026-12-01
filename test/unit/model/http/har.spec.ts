@@ -86,6 +86,7 @@ describe('HAR generation', () => {
         const har = await generateHar([stream]);
         const entry = har.log.entries[0];
 
+        expect(entry._webSocketMessages![0].data).to.equal('hi');
         expect(entry._webSocketMessages![0].time).to.equal(startTime / 1000 + 0.25);
         expect(entry._webSocketClose).to.deep.equal({
             code: 1000,

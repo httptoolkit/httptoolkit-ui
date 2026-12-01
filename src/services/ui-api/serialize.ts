@@ -1,6 +1,7 @@
 import { toJS } from 'mobx';
 
 import { HttpExchange, HtkResponse } from '../../types';
+import { bufferToString } from '../../util/buffer';
 
 export interface ExchangeSummary {
     id: string;
@@ -111,7 +112,7 @@ async function serializeBodyFromSource(
         return { body: undefined, totalSize: 0, isTruncated: false };
     }
 
-    const text = decoded.toString('utf8');
+    const text = bufferToString(decoded);
     const totalSize = text.length;
     const offset = options.offset ?? 0;
 

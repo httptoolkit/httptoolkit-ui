@@ -26,7 +26,7 @@ import {
     RTCStream
 } from '../../types';
 
-import { stringToBuffer } from '../../util/buffer';
+import { bufferToString, stringToBuffer } from '../../util/buffer';
 import { getHeaderValues, getHeaderValue } from './headers';
 import { ObservablePromise, observablePromise } from '../../util/observable';
 import { unreachableCheck } from '../../util/error';
@@ -572,7 +572,7 @@ function generateHarStreamMessage(
         opcode: message.isBinary ? 2 : 1,
         data: message.isBinary
             ? message.content.toString('base64')
-            : message.content.toString('utf8'),
+            : bufferToString(message.content),
 
         time: getHarEpochSeconds(message.timestamp, timeOrigin)
     };
