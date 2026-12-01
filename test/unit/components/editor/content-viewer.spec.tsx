@@ -11,6 +11,7 @@ import { ObservableCache } from '../../../../src/model/observable-cache';
 import { Formatters, EditorFormatter } from '../../../../src/model/events/body-formatting';
 import {
     ContentViewer,
+    MAX_BRACKET_MATCHING_SIZE,
     MAX_CACHED_FORMAT_INPUT_SIZE,
     MAX_RECENT_LARGE_RENDERINGS
 } from '../../../../src/components/editor/content-viewer';
@@ -123,6 +124,20 @@ describe('ContentViewer', function () {
         await renderViewer(content, cache);
 
         expect(renderCalls).to.equal(MAX_RECENT_LARGE_RENDERINGS + 2);
+    });
+
+    it('should enable bracket matching for normal content', async () => {
+        await renderViewer(jsonOfSize(1000), new ObservableCache());
+
+        const props = editorNode.getInitialPortalProps() as { options: { matchBrackets?: string } };
+        expect(props.options.matchBrackets).to.equal(undefined);
+    });
+
+    it('should disable bracket matching for very large content', async () => {
+        await renderViewer(jsonOfSize(MAX_BRACKET_MATCHING_SIZE + 1), new ObservableCache());
+
+        const props = editorNode.getInitialPortalProps() as { options: { matchBrackets?: string } };
+        expect(props.options.matchBrackets).to.equal('never');
     });
 
     it('should not reformat large content whilst it remains shown', async () => {

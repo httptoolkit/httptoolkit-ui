@@ -23,6 +23,9 @@ import { ContentMonoValue } from '../common/text-content';
 
 type Rendering = string | ObservablePromise<string>;
 
+// This is expensive (and rarely relevant) on very large responses:
+export const MAX_BRACKET_MATCHING_SIZE = 5_000_000;
+
 // Formatted output is cached persistently with each message. For large messages, we skip
 // that, using a small LRU cache instead and reformatting if required.
 export const MAX_CACHED_FORMAT_INPUT_SIZE = 1_000_000;
@@ -218,10 +221,14 @@ export class ContentViewer extends React.Component<ContentViewerProps> {
     @computed({ equals: comparer.structural })
     private get editorOptions() {
         const isHex = isEditorFormatter(this.formatter) && this.formatter.language === 'hex';
+        const content = this.renderedContent;
+        const isLarge = typeof content === 'string' && content.length > MAX_BRACKET_MATCHING_SIZE;
+
         return {
             readOnly: true,
             // Hex has fixed-width rows, which wrapping would break up in narrow editors:
-            ...(isHex ? { wordWrap: 'off' as const } : {})
+            ...(isHex ? { wordWrap: 'off' as const } : {}),
+            ...(isLarge ? { matchBrackets: 'never' as const } : {})
         };
     }
 
