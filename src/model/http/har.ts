@@ -318,7 +318,7 @@ export function generateHarRequest(
                 if (e instanceof TypeError) {
                     requestEntry._requestBodyStatus = 'discarded:not-representable';
                     requestEntry._content = {
-                        text: request.body.decodedData.toString('base64'),
+                        text: bufferToString(request.body.decodedData, 'base64'),
                         size: request.body.decodedData.byteLength,
                         encoding: 'base64',
                     }
@@ -440,7 +440,7 @@ async function generateHarResponse(
     } catch (e) {
         // If body doesn't decode as text, base64 encode it
         responseContent = {
-            text: decoded!.toString('base64'),
+            text: bufferToString(decoded!, 'base64'),
             encoding: 'base64'
         };
     }
@@ -571,7 +571,7 @@ function generateHarStreamMessage(
 
         opcode: message.isBinary ? 2 : 1,
         data: message.isBinary
-            ? message.content.toString('base64')
+            ? bufferToString(message.content, 'base64')
             : bufferToString(message.content),
 
         time: getHarEpochSeconds(message.timestamp, timeOrigin)
@@ -1185,9 +1185,15 @@ function parseHarHttpVersion(
     throw TypeError(`Invalid HTTP version: ${versionString}`);
 }
 
+function parseHarText(text: string, encoding: BufferEncoding): Buffer {
+    if (encoding === 'utf8' || encoding === 'utf-8') return stringToBuffer(text, 'utf8');
+    if (encoding === 'base64') return stringToBuffer(text, 'base64');
+    return Buffer.from(text, encoding);
+}
+
 function parseHarRequestContents(data: RequestContentData): Buffer {
     if (Buffer.isEncoding(data.encoding)) {
-        return Buffer.from(data.text, data.encoding);
+        return parseHarText(data.text, data.encoding);
     }
 
     throw TypeError("Invalid encoding");
@@ -1226,7 +1232,7 @@ function parseHarResponse(
         headers: asHtkHeaders(response.headers),
         rawHeaders: response.headers.map(h => [h.name, h.value]),
         body: {
-            decoded: Buffer.from(
+            decoded: parseHarText(
                 response.content.text || '',
                 response.content.encoding as BufferEncoding || 'utf8'
             ),

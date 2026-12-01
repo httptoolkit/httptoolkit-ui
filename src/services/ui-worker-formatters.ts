@@ -6,7 +6,15 @@ import {
 import * as beautifyXml from 'xml-beautifier';
 
 import { Headers } from '../types';
-import { asBuffer, bufferToHex, bufferToHexLines, bufferToString, getReadableSize, HEX_BYTES_PER_LINE } from '../util/buffer';
+import {
+    asBuffer,
+    bufferToHex,
+    bufferToHexLines,
+    bufferToString,
+    getReadableSize,
+    HEX_BYTES_PER_LINE,
+    stringToBuffer
+} from '../util/buffer';
 import { parseRawProtobuf, extractProtobufFromGrpc } from '../util/protobuf';
 import { formatJson } from '../util/json';
 import { formatEventStreamAsJson } from '../util/event-stream';
@@ -90,7 +98,7 @@ const WorkerFormatters = {
     },
     base64: (content: Buffer) => {
         const b64 = content.toString('ascii');
-        return bufferToString(Buffer.from(b64, 'base64'));
+        return bufferToString(stringToBuffer(b64, 'base64'));
     },
     markdown: (content: Buffer) => {
         return bufferToString(content);

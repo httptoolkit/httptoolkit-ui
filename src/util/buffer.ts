@@ -54,11 +54,31 @@ export function isProbablyUtf8(buffer: Uint8Array) {
     }
 }
 
-export function stringToBuffer(input: string, encoding: 'utf8' | 'binary' = 'utf8') {
+// Native base64 support is new (2025) so may be unavailable, in which case we fall back to the
+// Buffer polyfill, which is much slower. Not yet in our TS libs, so typed here:
+const NativeBase64Uint8Array = Uint8Array as typeof Uint8Array & {
+    fromBase64?: (input: string) => Uint8Array
+};
+type NativeBase64Uint8Array = Uint8Array & { toBase64?: () => string };
+
+const asBufferView = (input: Uint8Array) =>
+    Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+
+export function stringToBuffer(input: string, encoding: 'utf8' | 'binary' | 'base64' = 'utf8') {
     if (encoding === 'utf8') {
-        return Buffer.from(encoder.encode(input)); // ~4x faster than Buffer.from(input, 'utf8')
+        return asBufferView(encoder.encode(input)); // Much faster than Buffer.from(input, 'utf8')
     } else if (encoding === 'binary') {
         return Buffer.from(input, encoding); // Slower, but we have no option as TextEncoder is UTF8 only
+    } else if (encoding === 'base64') {
+        if (NativeBase64Uint8Array.fromBase64) {
+            try {
+                return asBufferView(NativeBase64Uint8Array.fromBase64(input));
+            } catch (e) {
+                // Native decoding is strict, so we fall back to Buffer for lenient decoding of
+                // other formats (URL-safe base64, stray characters, etc).
+            }
+        }
+        return Buffer.from(input, 'base64');
     } else {
         throw new Error(`Cannot decode string from unrecognized encoding: ${encoding}`);
     }
@@ -66,16 +86,21 @@ export function stringToBuffer(input: string, encoding: 'utf8' | 'binary' = 'utf
 
 export function bufferToString(
     input: Buffer,
-    encoding: 'utf8' | 'binary' | 'detect-encoding' = 'utf8'
+    encoding: 'utf8' | 'binary' | 'base64' | 'detect-encoding' = 'utf8'
 ): string {
     if (encoding === 'detect-encoding') {
         return isProbablyUtf8(input)
             ? bufferToString(input, 'utf8')
             : bufferToString(input, 'binary');
     } else if (encoding === 'utf8') {
-        return laxDecoder.decode(input); // ~5x faster than buffer.toString('utf8')
+        return laxDecoder.decode(input); // Much faster than buffer.toString('utf8')
     } else if (encoding === 'binary') {
         return binaryLaxDecoder.decode(input);
+    } else if (encoding === 'base64') {
+        const nativeInput = input as NativeBase64Uint8Array;
+        return nativeInput.toBase64
+            ? nativeInput.toBase64()
+            : input.toString('base64');
     } else {
         throw new Error(`Cannot convert buffer to unrecognized encoding: ${encoding}`);
     }

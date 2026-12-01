@@ -1,5 +1,5 @@
 
-import { isProbablyUtf8 } from "../../../src/util/buffer";
+import { bufferToString, isProbablyUtf8, stringToBuffer } from "../../../src/util/buffer";
 import { expect } from "../../test-setup";
 
 describe("Buffer utils", () => {
@@ -74,4 +74,38 @@ describe("Buffer utils", () => {
             ).to.equal(false);
         });
     });
-})
+
+    describe("stringToBuffer", () => {
+        it("encodes UTF-8", () => {
+            const result = stringToBuffer('héllo ☃ 𝄞');
+            expect(Buffer.isBuffer(result)).to.equal(true);
+            expect([...result]).to.deep.equal([...Buffer.from('héllo ☃ 𝄞', 'utf8')]);
+        });
+
+        it("decodes base64", () => {
+            const bytes = Buffer.from([0, 1, 2, 250, 251, 252, 253, 254, 255]);
+            const result = stringToBuffer(bytes.toString('base64'), 'base64');
+            expect(Buffer.isBuffer(result)).to.equal(true);
+            expect([...result]).to.deep.equal([...bytes]);
+        });
+
+        it("decodes non-standard base64 as leniently as Buffer does", () => {
+            for (const input of ['-_-_', 'aGVsbG8', 'aGVs bG8=', 'aGVs*bG8=', '']) {
+                expect([...stringToBuffer(input, 'base64')])
+                    .to.deep.equal([...Buffer.from(input, 'base64')], input);
+            }
+        });
+    });
+
+    describe("bufferToString", () => {
+        it("encodes base64", () => {
+            const bytes = Buffer.from([0, 1, 2, 250, 251, 252, 253, 254, 255]);
+            expect(bufferToString(bytes, 'base64')).to.equal(bytes.toString('base64'));
+        });
+
+        it("encodes only the viewed bytes of a buffer slice as base64", () => {
+            const slice = Buffer.from('xxhello worldxx').subarray(2, 13);
+            expect(bufferToString(slice, 'base64')).to.equal(Buffer.from('hello world').toString('base64'));
+        });
+    });
+});

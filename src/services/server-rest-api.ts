@@ -15,6 +15,7 @@ import {
 } from './server-api-types';
 
 import { getServerPort } from './desktop-api';
+import { bufferToString, stringToBuffer } from '../util/buffer';
 
 import {
     RequestDefinition,
@@ -171,7 +172,7 @@ export class RestApiClient {
     ) {
         const requestDefinitionData = {
             ...requestDefinition,
-            rawBody: requestDefinition.rawBody?.toString('base64')
+            rawBody: requestDefinition.rawBody && bufferToString(requestDefinition.rawBody, 'base64')
         }
 
         const requestOptionsData = {
@@ -202,7 +203,7 @@ export class RestApiClient {
                 if (value.type === 'response-body-part') {
                     controller.enqueue({
                         ...value,
-                        rawBody: Buffer.from(value.rawBody, 'base64')
+                        rawBody: stringToBuffer(value.rawBody, 'base64')
                     });
                 } else {
                     controller.enqueue(value);

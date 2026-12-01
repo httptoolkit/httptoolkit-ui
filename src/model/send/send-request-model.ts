@@ -12,6 +12,7 @@ import {
     TimingEvents
 } from "../../types";
 import { ObservablePromise } from '../../util/observable';
+import { bufferToString, stringToBuffer } from '../../util/buffer';
 
 import { EditableContentType, getEditableContentType, getEditableContentTypeFromViewable } from "../events/content-types";
 import { EditableBody } from '../http/editable-body';
@@ -104,12 +105,12 @@ const requestInputSchema = serializr.createModelSchema(RequestInput, {
     requestContentType: serializr.primitive(),
 
     rawBody: serializr.custom(
-        (body: EditableBody) => body.decoded.toString('base64'),
+        (body: EditableBody) => bufferToString(body.decoded, 'base64'),
         () => serializr.SKIP // Handled manually in the factory below
     )
 }, (context) => {
     const data = context.json;
-    const bodyData = Buffer.from(data.rawBody, 'base64');
+    const bodyData = stringToBuffer(data.rawBody, 'base64');
     return new RequestInput({
         ...data,
         rawBody: bodyData

@@ -1,6 +1,6 @@
 import * as serializr from 'serializr';
 import { recursiveMapValues } from '../util';
-import { asBuffer } from '../util/buffer';
+import { asBuffer, bufferToString, stringToBuffer } from '../util/buffer';
 
 export const serializeAsTag = (getTag: (value: any) => any) =>
     serializr.custom(
@@ -15,10 +15,10 @@ export const serializeRegex = serializr.custom(
 
 export const serializeBuffer = serializr.custom(
     (buffer: string | Buffer | Uint8Array | undefined): string | undefined => buffer !== undefined
-        ? asBuffer(buffer).toString('base64')
+        ? bufferToString(asBuffer(buffer), 'base64')
         : undefined,
     (data: string | undefined): Buffer | undefined => data !== undefined
-        ? Buffer.from(data, 'base64')
+        ? stringToBuffer(data, 'base64')
         : undefined
 );
 
