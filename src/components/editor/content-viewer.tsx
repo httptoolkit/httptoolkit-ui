@@ -21,6 +21,41 @@ import { LoadingCardContent } from '../common/loading-card';
 import { WarningIcon } from '../../icons';
 import { ContentMonoValue } from '../common/text-content';
 
+type Rendering = string | ObservablePromise<string>;
+
+// Formatted output is cached persistently with each message. For large messages, we skip
+// that, using a small LRU cache instead and reformatting if required.
+export const MAX_CACHED_FORMAT_INPUT_SIZE = 1_000_000;
+
+// Normally, formatted content is cached persistently, linked to the exchange. We avoid this for
+// large messages: instead, we keep a single tiny cache here just to support quick forward/back
+// workflows, but everything else is simply dropped & reformatted when required.
+export const MAX_RECENT_LARGE_RENDERINGS = 5;
+const recentLargeRenderings: Array<{
+    cache: ObservableCache,
+    cacheKey: symbol,
+    rendering: Rendering
+}> = [];
+
+function getRecentLargeRendering(
+    cache: ObservableCache,
+    cacheKey: symbol,
+    render: () => Rendering
+): Rendering {
+    const index = recentLargeRenderings.findIndex((entry) =>
+        entry.cache === cache && entry.cacheKey === cacheKey
+    );
+    const entry = index !== -1
+        ? recentLargeRenderings.splice(index, 1)[0]
+        : { cache, cacheKey, rendering: render() };
+
+    recentLargeRenderings.push(entry);
+    if (recentLargeRenderings.length > MAX_RECENT_LARGE_RENDERINGS) {
+        recentLargeRenderings.shift();
+    }
+    return entry.rendering;
+}
+
 interface ContentViewerProps {
     children: Buffer | string;
     schema?: SchemaObject;
@@ -134,23 +169,36 @@ export class ContentViewer extends React.Component<ContentViewerProps> {
             : this.props.children;
     }
 
+    // Rendered output for large content, held whilst it's being observed (i.e. shown), but
+    // otherwise only kept briefly in the recent renderings, not in the message cache.
+    @computed
+    private get largeRendering() {
+        const formatter = this.formatter;
+        if (!isEditorFormatter(formatter)) return;
+        return getRecentLargeRendering(this.props.cache, formatter.cacheKey, () =>
+            formatter.render(this.contentBuffer, this.props.headers)
+        );
+    }
+
     // Returns a string, if the rendered content is immediately available or has previously been generated
     // and cached. Returns an observable promise if rendering is still in progress.
     @computed
     private get renderedContent() {
         if (!isEditorFormatter(this.formatter)) return;
 
-        const { cache } = this.props;
-        const cacheKey = this.formatter.cacheKey;
-        const hasCachedValue = cache.has(cacheKey);
-
         let renderingContent: string | ObservablePromise<string>;
-        if (hasCachedValue) {
-            const cachedValue = cache.get(cacheKey) as ObservablePromise<string> | string;
-            renderingContent = cachedValue;
+        if (this.contentBuffer.byteLength > MAX_CACHED_FORMAT_INPUT_SIZE) {
+            renderingContent = this.largeRendering!;
         } else {
-            renderingContent = this.formatter.render(this.contentBuffer, this.props.headers) as ObservablePromise<string> | string;
-            cache.set(cacheKey, renderingContent);
+            const { cache } = this.props;
+            const cacheKey = this.formatter.cacheKey;
+
+            if (cache.has(cacheKey)) {
+                renderingContent = cache.get(cacheKey) as ObservablePromise<string> | string;
+            } else {
+                renderingContent = this.formatter.render(this.contentBuffer, this.props.headers);
+                cache.set(cacheKey, renderingContent);
+            }
         }
 
         if (typeof renderingContent === 'string') {
