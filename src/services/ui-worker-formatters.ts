@@ -90,24 +90,24 @@ const WorkerFormatters = {
     },
     base64: (content: Buffer) => {
         const b64 = content.toString('ascii');
-        return Buffer.from(b64, 'base64').toString('utf8');
+        return bufferToString(Buffer.from(b64, 'base64'));
     },
     markdown: (content: Buffer) => {
-        return content.toString('utf8');
+        return bufferToString(content);
     },
     yaml: (content: Buffer) => {
-        return content.toString('utf8');
+        return bufferToString(content);
     },
     html: (content: Buffer) => {
-        return beautifyHtml(content.toString('utf8'), {
+        return beautifyHtml(bufferToString(content), {
             indent_size: 2
         });
     },
     xml: (content: Buffer) => {
-        return beautifyXml(content.toString('utf8'), '  ');
+        return beautifyXml(bufferToString(content), '  ');
     },
     json: (content: Buffer) => {
-        const asString = content.toString('utf8');
+        const asString = bufferToString(content);
 
         // Do simplify parse + stringify where possible for speed - it's up to 1000x faster.
         // We fall back to the relaxed formatJson() where that fails, which is slower but
@@ -125,19 +125,19 @@ const WorkerFormatters = {
         }
     },
     'json-records': (content: Buffer) => {
-        const asString = content.toString('utf8');
+        const asString = bufferToString(content);
         return formatJson(asString, { formatRecords: true });
     },
     'event-stream': (content: Buffer) => {
-        return formatEventStreamAsJson(content.toString('utf8'));
+        return formatEventStreamAsJson(bufferToString(content));
     },
     javascript: (content: Buffer) => {
-        return beautifyJs(content.toString('utf8'), {
+        return beautifyJs(bufferToString(content), {
             indent_size: 2
         });
     },
     css: (content: Buffer) => {
-        return beautifyCss(content.toString('utf8'), {
+        return beautifyCss(bufferToString(content), {
             indent_size: 2
         });
     },

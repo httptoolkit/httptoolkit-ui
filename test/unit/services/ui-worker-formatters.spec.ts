@@ -101,3 +101,21 @@ describe("Protobuf formatting", () => {
     });
 
 });
+
+describe("Text formatting", () => {
+
+    const formatText = (buffer: Buffer) => formatBuffer(
+        buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer,
+        'markdown'
+    );
+
+    it("should decode multibyte UTF-8 content", () => {
+        expect(formatText(Buffer.from('héllo wörld ☃ 𝄞 日本語'))).to.equal('héllo wörld ☃ 𝄞 日本語');
+    });
+
+    it("should replace each invalid UTF-8 sequence with a single replacement character", () => {
+        // 'a', then the first two bytes of a three-byte character, then 'b':
+        expect(formatText(Buffer.from([0x61, 0xE2, 0x82, 0x62]))).to.equal('a�b');
+    });
+
+});
