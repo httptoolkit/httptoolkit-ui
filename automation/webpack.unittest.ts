@@ -4,11 +4,12 @@ import * as Webpack from 'webpack';
 import * as tmp from 'tmp';
 tmp.setGracefulCleanup();
 
-import commonConfig from './webpack.common';
+import commonConfig, { monacoWebpackPlugin } from './webpack.common';
 
 commonConfig.mode = 'development';
 commonConfig.entry = undefined;
 commonConfig.plugins = [
+    monacoWebpackPlugin,
     new Webpack.ProvidePlugin({
         'process': 'process/browser.js',
         'Buffer': ['buffer', 'Buffer']

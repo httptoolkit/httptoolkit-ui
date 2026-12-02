@@ -13,6 +13,37 @@ const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
 const SRC_DIR = path.resolve(__dirname, '..', 'src');
 const OUTPUT_DIR = path.resolve(__dirname, '..', 'dist');
 
+export const monacoWebpackPlugin = new MonacoWebpackPlugin({
+    languages: [
+        'html',
+        'css',
+        'javascript',
+        'typescript', // required for JS
+        'json',
+        'markdown',
+        'shell',
+        'xml',
+        'yaml'
+    ],
+    features: [
+        // These are the only features we explicitly include, but note that some others will be
+        // included too, due to interdependencies in the features themselves.
+        'bracketMatching',
+        'caretOperations',
+        'clipboard',
+        'codelens',
+        'find',
+        'folding',
+        'hover',
+        'inspectTokens',
+        'links',
+        'smartSelect',
+        'toggleTabFocusMode',
+        'wordHighlighter',
+        'wordOperations'
+    ]
+});
+
 export default <Webpack.Configuration>{
     entry: path.join(SRC_DIR, 'index.tsx'),
 
@@ -135,36 +166,7 @@ export default <Webpack.Configuration>{
                 { from: './extra-apis', to: 'api' },
             ]
         }),
-        new MonacoWebpackPlugin({
-            languages: [
-                'html',
-                'css',
-                'javascript',
-                'typescript', // required for JS
-                'json',
-                'markdown',
-                'shell',
-                'xml',
-                'yaml'
-            ],
-            features: [
-                // These are the only features we explicitly include, but note that some others will be
-                // included too, due to interdependencies in the features themselves.
-                'bracketMatching',
-                'caretOperations',
-                'clipboard',
-                'codelens',
-                'find',
-                'folding',
-                'hover',
-                'inspectTokens',
-                'links',
-                'smartSelect',
-                'toggleTabFocusMode',
-                'wordHighlighter',
-                'wordOperations'
-            ]
-        }),
+        monacoWebpackPlugin,
         new Webpack.ProvidePlugin({
             'process': 'process/browser.js',
             'Buffer': ['buffer', 'Buffer']
