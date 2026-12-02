@@ -61,12 +61,30 @@ function callApi<
     });
 }
 
+// Returns an ArrayBuffer containing exactly this buffer's bytes. If the buffer spans the whole of
+// its (non-shared) ArrayBuffer, that's returned directly, avoiding a copy. Otherwise, e.g. for a
+// view of part of a larger ArrayBuffer, we copy just this buffer's bytes.
+const toExactArrayBuffer = (buffer: Buffer): { data: ArrayBuffer, isCopy: boolean } => {
+    const backing = buffer.buffer;
+    if (
+        backing instanceof ArrayBuffer &&
+        buffer.byteOffset === 0 &&
+        buffer.byteLength === backing.byteLength
+    ) {
+        return { data: backing, isCopy: false };
+    }
+
+    const copy = new Uint8Array(backing, buffer.byteOffset, buffer.byteLength).slice();
+    return { data: copy.buffer, isCopy: true };
+};
+
 /**
  * Takes a body, asynchronously decodes it and returns the decoded buffer.
  *
- * Note that this requires transferring the _encoded_ body to a web worker,
- * so after this is run the encoded buffer will become empty, if any
- * decoding is actually required.
+ * If decoding is required and the buffer spans its whole ArrayBuffer, that ArrayBuffer is
+ * transferred to a web worker, so afterwards this buffer (and any others sharing the same
+ * ArrayBuffer) will be empty. Buffers that are views of part of a larger ArrayBuffer are
+ * copied instead, and left intact.
  *
  * The method returns an object containing the new decoded buffer and the
  * original encoded data (transferred back) in a new buffer.
@@ -78,11 +96,12 @@ export async function decodeBody(encodedBuffer: Buffer, encodings: string[]) {
     }
 
     try {
+        const { data } = toExactArrayBuffer(encodedBuffer);
         const result = await callApi<DecodeRequest, DecodeResponse>({
             type: 'decode',
-            buffer: encodedBuffer.buffer as ArrayBuffer,
+            buffer: data,
             encodings
-        }, [encodedBuffer.buffer]);
+        }, [data]);
 
         return {
             encoded: Buffer.from(result.inputBuffer),
@@ -107,11 +126,13 @@ export async function encodeBody(decodedBuffer: Buffer, encodings: string[]) {
         return decodedBuffer;
     }
 
+    // We only transfer copies: the caller keeps using the decoded buffer itself.
+    const { data, isCopy } = toExactArrayBuffer(decodedBuffer);
     const result = await callApi<EncodeRequest, EncodeResponse>({
         type: 'encode',
-        buffer: decodedBuffer.buffer as ArrayBuffer,
+        buffer: data,
         encodings: encodings as SUPPORTED_ENCODING[]
-    });
+    }, isCopy ? [data] : []);
 
     return Buffer.from(result.encodedBuffer);
 }
