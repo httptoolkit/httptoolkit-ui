@@ -82,6 +82,11 @@ describe("Buffer utils", () => {
             expect([...result]).to.deep.equal([...Buffer.from('héllo ☃ 𝄞', 'utf8')]);
         });
 
+        it("encodes binary strings like Buffer, keeping the low byte of each character", () => {
+            const input = 'a\u0000\u0080\u00ff\u0100\u20ac\uffff';
+            expect([...stringToBuffer(input, 'binary')]).to.deep.equal([...Buffer.from(input, 'binary')]);
+        });
+
         it("decodes base64", () => {
             const bytes = Buffer.from([0, 1, 2, 250, 251, 252, 253, 254, 255]);
             const result = stringToBuffer(bytes.toString('base64'), 'base64');
@@ -98,6 +103,22 @@ describe("Buffer utils", () => {
     });
 
     describe("bufferToString", () => {
+        it("decodes binary data as one character per byte", () => {
+            const bytes = Buffer.from(Array.from({ length: 256 }, (_, i) => i));
+            const result = bufferToString(bytes, 'binary');
+
+            expect(result.length).to.equal(256);
+            expect([...result].map(c => c.charCodeAt(0))).to.deep.equal([...bytes]);
+        });
+
+        it("round-trips binary data through its string form", () => {
+            const bytes = Buffer.alloc(100_000);
+            for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 2654435761) >>> 24;
+
+            const result = stringToBuffer(bufferToString(bytes, 'binary'), 'binary');
+            expect(result.equals(bytes)).to.equal(true);
+        });
+
         it("encodes base64", () => {
             const bytes = Buffer.from([0, 1, 2, 250, 251, 252, 253, 254, 255]);
             expect(bufferToString(bytes, 'base64')).to.equal(bytes.toString('base64'));

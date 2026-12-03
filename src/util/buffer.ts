@@ -14,7 +14,14 @@ const encoder = new TextEncoder();
 
 const strictDecoder = new TextDecoder('utf8', { fatal: true });
 const laxDecoder = new TextDecoder('utf8', { fatal: false });
-const binaryLaxDecoder = new TextDecoder('latin1', { fatal: false });
+const utf16Decoder = new TextDecoder('utf-16le');
+
+function decodeLatin1(input: Uint8Array): string {
+    // Widen each byte to 16 bits, and parse as UTF16. This effectively gives us true round-trip
+    // 1-1 latin1 encoding, which TextDecoder doesn't (it's actually windows-1252).
+    // This assumes little endian (true everywhere we care about)
+    return utf16Decoder.decode(new Uint16Array(input));
+}
 
 // Not a perfect or full check, but a quick test to see if the data in a buffer
 // is valid UTF8 (so we should treat it as text) or not (so we should treat it as
@@ -68,7 +75,10 @@ export function stringToBuffer(input: string, encoding: 'utf8' | 'binary' | 'bas
     if (encoding === 'utf8') {
         return asBufferView(encoder.encode(input)); // Much faster than Buffer.from(input, 'utf8')
     } else if (encoding === 'binary') {
-        return Buffer.from(input, encoding); // Slower, but we have no option as TextEncoder is UTF8 only
+        // Keeps the low byte of each char, like Buffer, but much faster than Buffer's polyfill:
+        const bytes = new Uint8Array(input.length);
+        for (let i = 0; i < input.length; i++) bytes[i] = input.charCodeAt(i);
+        return asBufferView(bytes);
     } else if (encoding === 'base64') {
         if (NativeBase64Uint8Array.fromBase64) {
             try {
@@ -95,7 +105,7 @@ export function bufferToString(
     } else if (encoding === 'utf8') {
         return laxDecoder.decode(input); // Much faster than buffer.toString('utf8')
     } else if (encoding === 'binary') {
-        return binaryLaxDecoder.decode(input);
+        return decodeLatin1(input);
     } else if (encoding === 'base64') {
         const nativeInput = input as NativeBase64Uint8Array;
         return nativeInput.toBase64

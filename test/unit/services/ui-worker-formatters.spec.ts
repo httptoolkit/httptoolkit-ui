@@ -52,7 +52,7 @@ describe("Protobuf formatting", () => {
             '{',
             '  "1": {',
             '    "Type": "Buffer (12 bytes)",',
-            '    "As string": "\u2030PNG\\r\\n\\u001a\\n\\u0000\\u0001\\u0002\u00ff",',
+            '    "As string": "\u0089PNG\\r\\n\\u001a\\n\\u0000\\u0001\\u0002\u00ff",',
             '    "As hex": "89 50 4E 47 0D 0A 1A 0A 00 01 02 FF"',
             '  }',
             '}'
