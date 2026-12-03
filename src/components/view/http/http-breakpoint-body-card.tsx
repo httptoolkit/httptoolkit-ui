@@ -18,7 +18,7 @@ import {
 import { EditableBody } from '../../../model/http/editable-body';
 
 import { CollapsibleCard, ExpandableCardProps } from '../../common/card';
-import { SelfSizedEditor } from '../../editor/base-editor';
+import { EditorOutPortal, SelfSizedEditor } from '../../editor/base-editor';
 import {
     BodyCodingErrorBanner,
     EditableBodyCardHeader,
@@ -117,7 +117,7 @@ export class HttpBreakpointBodyCard extends React.Component<ExpandableCardProps 
             }
 
             <EditorCardContent showFullBorder={!expanded}>
-                <portals.OutPortal<typeof SelfSizedEditor>
+                <EditorOutPortal
                     contentId={`bp-${editorKey}`}
                     node={editorNode}
                     language={this.contentType}

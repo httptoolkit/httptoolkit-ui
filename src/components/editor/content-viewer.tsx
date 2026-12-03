@@ -16,7 +16,7 @@ import { ViewableContentType } from '../../model/events/content-types';
 import { Formatters, isEditorFormatter } from '../../model/events/body-formatting';
 import { ObservableCache } from '../../model/observable-cache';
 
-import { ContainerSizedEditor, SelfSizedEditor } from './base-editor';
+import { ContainerSizedEditor, EditorOutPortal, SelfSizedEditor } from './base-editor';
 import { LoadingCardContent } from '../common/loading-card';
 import { WarningIcon } from '../../icons';
 import { ContentMonoValue } from '../common/text-content';
@@ -239,7 +239,7 @@ export class ContentViewer extends React.Component<ContentViewerProps> {
                 if (isObservablePromise<string>(content)) {
                     return <LoadingCardContent height='500px' />;
                 } else {
-                    return <portals.OutPortal<typeof SelfSizedEditor>
+                    return <EditorOutPortal
                         contentId={this.props.contentId}
                         node={this.props.editorNode}
                         options={this.editorOptions}

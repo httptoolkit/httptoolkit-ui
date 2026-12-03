@@ -32,7 +32,6 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
             height: '100%',
             value: null,
             defaultValue: '',
-            language: 'javascript',
             theme: null,
             options: {},
             className: null
@@ -45,10 +44,13 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
         // Set whilst we update the content ourselves, so we don't report that as a change
         private preventTriggerChangeEvent = false;
 
-        // The last value & content id applied to or emitted from the editor. Tracked here rather
-        // than read from props, because portals reset props to {} whilst detached.
-        private lastValue: string | null | undefined = undefined;
+        // What we've last applied to (or for value, received from) the editor. Tracked here rather
+        // than read from prevProps, because portals reset props to {} whilst detached, and those
+        // props are ignored.
+        private lastValue: string | undefined = undefined;
         private lastContentId: string | null | undefined = undefined;
+        private lastLanguage: string | undefined = undefined;
+        private lastOptions: MonacoEditorProps['options'] = undefined;
 
         private assignRef = (component: HTMLDivElement | null) => {
             this.containerElement = component;
@@ -57,9 +59,12 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
         componentDidMount() {
             if (!this.containerElement) return;
 
-            const { value, defaultValue, language, className, theme, options, contentId } = this.props;
-            this.lastValue = value;
+            const { value, defaultValue, className, theme, options, contentId } = this.props;
+            const language = this.getLanguage() ?? 'plaintext';
+            this.lastValue = value ?? undefined;
             this.lastContentId = contentId;
+            this.lastLanguage = language;
+            this.lastOptions = options;
 
             this.editor = monaco.editor.create(this.containerElement, {
                 value: value ?? defaultValue,
@@ -82,39 +87,41 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
         }
 
         componentDidUpdate(prevProps: MonacoEditorProps) {
-            const { language, theme, height, options, width, className } = this.props;
+            const { value, theme, height, width } = this.props;
             const editor = this.editor;
             if (!editor) return;
-
-            this.syncValue(prevProps);
-            const model = editor.getModel();
-
-            if (model && prevProps.language !== language) {
-                monaco.editor.setModelLanguage(model, language!);
-            }
 
             if (prevProps.theme !== theme && theme) {
                 monaco.editor.setTheme(theme);
             }
 
+            const language = this.getLanguage();
+            if (!language) {
+                // No language means we're detached. Drop read-only content to avoid
+                // retaining it, other avoid resetting & losing editable undo content.
+                const model = editor.getModel();
+                if (this.lastOptions?.readOnly && model && model.getValueLength() > 0) {
+                    this.replaceModel('', this.lastLanguage!);
+                    this.lastValue = undefined;
+                }
+                return;
+            }
+
+            if (value != null) this.syncValue(value, language);
+            this.syncLanguage(language);
+            this.syncOptions();
+
             if (width !== prevProps.width || height !== prevProps.height) {
                 editor.layout();
             }
+        }
 
-            if (prevProps.options !== options) {
-                // Monaco merges option updates, so options which are no longer set would keep their
-                // previous value (e.g. staying read-only). Setting them as undefined resets them.
-                const removedOptions: Record<string, undefined> = {};
-                for (const key of Object.keys(prevProps.options ?? {})) {
-                    if (!(key in (options ?? {}))) removedOptions[key] = undefined;
-                }
-
-                editor.updateOptions({
-                    ...removedOptions,
-                    ...(className ? { extraEditorClassName: className } : {}),
-                    ...options
-                });
+        private getLanguage(): string | undefined {
+            const { language, value } = this.props;
+            if (!language && value != null) {
+                throw new Error('Editor content cannot be shown without a language');
             }
+            return language || undefined;
         }
 
         // Read-only content is never edited in place, so any new value is a new document. Editable
@@ -122,33 +129,26 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
         // as an edit, so it can be undone. New documents get a new model, because replacing all
         // content with an edit is slow for large documents, and Monaco retains all replaced text
         // in the model until it's disposed.
-        private syncValue(prevProps: MonacoEditorProps) {
-            const editor = this.editor;
-            const model = editor?.getModel();
-            if (!editor || !model) return;
+        private syncValue(value: string, language: string) {
+            const editor = this.editor!;
+            const model = editor.getModel();
+            if (!model) return;
 
-            const { value, contentId, options } = this.props;
-            if (value == null) {
-                // Typically our portal has been detached. Read-only content can always be shown
-                // again later, so we drop it rather than retaining it, but we keep editable
-                // content (and its undo history) until we're reattached.
-                if (prevProps.options?.readOnly && model.getValueLength() > 0) {
-                    this.replaceModel('');
-                    this.lastValue = undefined;
-                }
-                return;
-            }
-
-            const isNewDocument = !!options?.readOnly || contentId !== this.lastContentId;
+            const { contentId, options } = this.props;
+            const isNewContentId = contentId !== this.lastContentId;
             this.lastContentId = contentId;
 
-            if (value === this.lastValue) return;
+            // A new content id is always a new document, even with identical content, so that it
+            // never inherits another document's undo history, markers, etc.
+            const isUnchanged = !isNewContentId && (
+                value === this.lastValue ||
+                (value.length === model.getValueLength() && value === model.getValue())
+            );
             this.lastValue = value;
+            if (isUnchanged) return;
 
-            if (value.length === model.getValueLength() && value === model.getValue()) return;
-
-            if (isNewDocument) {
-                this.replaceModel(value);
+            if (isNewContentId || options?.readOnly) {
+                this.replaceModel(value, language);
             } else {
                 this.preventTriggerChangeEvent = true;
                 editor.pushUndoStop();
@@ -161,10 +161,37 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
             }
         }
 
-        private replaceModel(value: string) {
+        private syncLanguage(language: string) {
+            const model = this.editor?.getModel();
+            if (!model || language === this.lastLanguage) return;
+
+            monaco.editor.setModelLanguage(model, language);
+            this.lastLanguage = language;
+        }
+
+        private syncOptions() {
+            const { options, className } = this.props;
+            if (options === this.lastOptions) return;
+
+            // Monaco merges option updates, so we need to reset missing options explicitly:
+            const removedOptions: Record<string, undefined> = {};
+            for (const key of Object.keys(this.lastOptions ?? {})) {
+                if (!(key in (options ?? {}))) removedOptions[key] = undefined;
+            }
+
+            this.editor!.updateOptions({
+                ...removedOptions,
+                ...(className ? { extraEditorClassName: className } : {}),
+                ...options
+            });
+            this.lastOptions = options;
+        }
+
+        private replaceModel(value: string, language: string) {
             const editor = this.editor!;
             const oldModel = editor.getModel();
-            editor.setModel(monaco.editor.createModel(value, this.props.language));
+            editor.setModel(monaco.editor.createModel(value, language));
+            this.lastLanguage = language;
             // The original model is owned & disposed by the editor, but later ones are ours:
             if (oldModel && !oldModel.isDisposed()) oldModel.dispose();
         }

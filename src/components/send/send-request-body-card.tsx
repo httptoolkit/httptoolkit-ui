@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { action, computed, observable } from 'mobx';
+import { computed } from 'mobx';
 import { observer } from 'mobx-react';
 import * as portals from 'react-reverse-portal';
 
@@ -14,7 +14,7 @@ import {
     SendBodyCardSection,
     SendEditorCardContent
 } from './send-card-section';
-import { ContainerSizedEditor } from '../editor/base-editor';
+import { ContainerSizedEditor, EditorOutPortal } from '../editor/base-editor';
 import {
     EditableBodyCardHeader,
     BodyCodingErrorBanner
@@ -89,7 +89,7 @@ export class SendRequestBodyCard extends React.Component<SendRequestBodyProps> {
             }
 
             <SendEditorCardContent showFullBorder={false}>
-                <portals.OutPortal<typeof ContainerSizedEditor>
+                <EditorOutPortal
                     node={editorNode}
 
                     contentId='request'

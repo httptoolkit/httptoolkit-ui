@@ -63,6 +63,8 @@ describe('Editor', function () {
         );
     }
 
+    const languageOf = (model: monaco.editor.ITextModel) => model.getModeId();
+
     const getModelFor = (value: string) =>
         monaco.editor.getModels().filter(m => !m.isDisposed() && m.getValue() === value);
 
@@ -276,12 +278,87 @@ describe('Editor', function () {
         expect(model.getValue()).to.equal('edited again');
     });
 
+    it('should keep the language of editable content whilst its portal is detached', () => {
+        const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
+        renderPortal(node, true, 'plain text content', false);
+        const [model] = getModelFor('plain text content');
+        const attachedLanguage = languageOf(model);
+
+        renderPortal(node, false, 'plain text content', false);
+
+        expect(model.isDisposed()).to.equal(false);
+        expect(languageOf(model)).to.equal(attachedLanguage);
+        expect(languageOf(model)).not.to.equal('javascript');
+    });
+
+    it('should use a new model for a new content id, even with identical content', () => {
+        renderEditor({ contentId: 'a', value: 'identical content' });
+        const [editableModel] = getModelFor('identical content');
+
+        renderEditor({ contentId: 'b', value: 'identical content' });
+        const [secondEditableModel] = getModelFor('identical content');
+        expect(editableModel.isDisposed()).to.equal(true);
+        expect(secondEditableModel).not.to.equal(editableModel);
+        expect(secondEditableModel.canUndo()).to.equal(false);
+
+        renderEditor({ contentId: 'c', value: 'identical content', readOnly: true });
+        const [readOnlyModel] = getModelFor('identical content');
+        expect(secondEditableModel.isDisposed()).to.equal(true);
+        expect(readOnlyModel).not.to.equal(secondEditableModel);
+    });
+
+    it('should refuse to show portalled content without a language', () => {
+        // Types require a language for content, but raw OutPortal props are all optional:
+        const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
+        const render = () => ReactDOM.render(
+            <Provider uiStore={uiStore}>
+                <ThemeProvider theme={lightTheme}>
+                    <div>
+                        <portals.InPortal node={node}>
+                            <SelfSizedEditor contentId={null} />
+                        </portals.InPortal>
+                        <portals.OutPortal<typeof SelfSizedEditor> node={node} contentId='a' value='{}' />
+                    </div>
+                </ThemeProvider>
+            </Provider>,
+            container
+        );
+
+        // React's dev build also reports errors as uncaught, which would fail the test:
+        const originalOnError = window.onerror;
+        window.onerror = () => true;
+        try {
+            expect(render).to.throw('Editor content cannot be shown without a language');
+        } finally {
+            window.onerror = originalOnError;
+        }
+    });
+
+    it('should apply language changes to uncontrolled content', () => {
+        const renderUncontrolled = (language: string) => ReactDOM.render(
+            <Provider uiStore={uiStore}>
+                <ThemeProvider theme={lightTheme}>
+                    <div>
+                        <SelfSizedEditor contentId={null} defaultValue='uncontrolled content' language={language} />
+                    </div>
+                </ThemeProvider>
+            </Provider>,
+            container
+        );
+
+        renderUncontrolled('text');
+        const [model] = getModelFor('uncontrolled content');
+        renderUncontrolled('json');
+
+        expect(languageOf(model)).to.equal('json');
+    });
+
     it('should update the language', () => {
         renderEditor({ contentId: 'a', value: '{}', language: 'text' });
         renderEditor({ contentId: 'a', value: '{}', language: 'json' });
 
         const [model] = getModelFor('{}');
-        expect(model.getLanguageId?.() ?? model.getModeId()).to.equal('json');
+        expect(languageOf(model)).to.equal('json');
     });
 
     it('should dispose its model on unmount', () => {

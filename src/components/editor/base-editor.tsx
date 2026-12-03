@@ -1,5 +1,6 @@
 import * as _ from 'lodash';
 import * as React from 'react';
+import * as portals from 'react-reverse-portal';
 import { observer, disposeOnUnmount, inject } from 'mobx-react';
 import { observable, action, autorun, reaction, comparer } from 'mobx';
 import type { SchemaObject } from 'openapi-directory';
@@ -22,7 +23,13 @@ import { FocusWrapper } from './focus-wrapper';
 import { buildContextMenuCallback } from './editor-context-menu';
 
 
-export interface EditorProps extends MonacoEditorProps {
+// Content always has a language. Only portal placeholders, which show nothing themselves until
+// a portal provides content, have neither.
+type EditorContentProps =
+    | { language: string, value?: string, defaultValue?: string }
+    | { language?: undefined, value?: undefined, defaultValue?: undefined };
+
+interface EditorBaseProps extends Omit<MonacoEditorProps, 'value' | 'defaultValue' | 'language'> {
     onContentSizeChange?: (contentUpdate: MonacoTypes.editor.IContentSizeChangedEvent) => void;
 
     // When this prop changes, the editor layout will be reset. This can be used to indicate a change of the content
@@ -33,6 +40,8 @@ export interface EditorProps extends MonacoEditorProps {
 
     schema?: SchemaObject;
 }
+
+export type EditorProps = EditorBaseProps & EditorContentProps;
 
 // Extracted unnamed type from Monaco
 interface SchemaMapping {
@@ -63,7 +72,7 @@ const EditorContainer = styled.div<{
 @inject('uiStore')
 @observer
 export class SelfSizedEditor extends React.Component<
-    Omit<EditorProps, 'onContentSizeChange'> & {
+    Omit<EditorBaseProps, 'onContentSizeChange'> & EditorContentProps & {
         maxHeight?: string;
         expanded?: boolean,
         uiStore?: UiStore // Injected automatically
@@ -152,7 +161,7 @@ const ContainerSizedEditorContainer = styled.div`
 @inject('uiStore')
 @observer
 export class ContainerSizedEditor extends React.Component<
-    Omit<EditorProps, 'onContentSizeChange'> & {
+    Omit<EditorBaseProps, 'onContentSizeChange'> & EditorContentProps & {
         expanded?: boolean,
         uiStore?: UiStore // Injected automatically
     }
@@ -201,6 +210,15 @@ export class ContainerSizedEditor extends React.Component<
         </ContainerSizedEditorContainer>
     }
 }
+
+type PortalledEditor = typeof SelfSizedEditor | typeof ContainerSizedEditor;
+
+// Portals type all props as optional, as an InPortal could provide some of them. Our editor
+// InPortals are just placeholders without content though, so the content (and its language)
+// must always be provided here.
+export const EditorOutPortal = <E extends PortalledEditor>(
+    props: React.ComponentProps<typeof portals.OutPortal<E>> & { value: string, language: string }
+) => <portals.OutPortal<E> {...props} />;
 
 const EditorFocusWrapper = styled(FocusWrapper)`
     height: 100%;
