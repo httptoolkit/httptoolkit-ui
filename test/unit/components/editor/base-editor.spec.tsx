@@ -230,6 +230,30 @@ describe('Editor', function () {
         expect(widthWhenShown).to.equal(editor.getLayoutInfo().width);
     });
 
+    it('should become editable when switched from read-only content to editable content', () => {
+        const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
+        const editor = renderCapturingEditor(() =>
+            renderPortal(node, true, 'read-only body', true)
+        );
+        expect(editor.getOption(monaco.editor.EditorOption.readOnly)).to.equal(true);
+
+        renderPortal(node, false, 'read-only body', true);
+        renderPortal(node, true, 'editable body', false);
+
+        expect(editor.getOption(monaco.editor.EditorOption.readOnly)).to.equal(false);
+    });
+
+    it('should reset options which are no longer set', () => {
+        const editor = renderCapturingEditor(() =>
+            renderEditor({ contentId: 'a', value: 'content', readOnly: true })
+        );
+        expect(editor.getOption(monaco.editor.EditorOption.readOnly)).to.equal(true);
+
+        renderEditor({ contentId: 'a', value: 'content' });
+
+        expect(editor.getOption(monaco.editor.EditorOption.readOnly)).to.equal(false);
+    });
+
     it('should keep editable content and undo history whilst its portal is detached', () => {
         const node = portals.createHtmlPortalNode<typeof SelfSizedEditor>();
         const render = (attached: boolean, value: string) =>

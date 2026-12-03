@@ -102,7 +102,15 @@ export function buildMonacoEditor(monaco: typeof MonacoTypes) {
             }
 
             if (prevProps.options !== options) {
+                // Monaco merges option updates, so options which are no longer set would keep their
+                // previous value (e.g. staying read-only). Setting them as undefined resets them.
+                const removedOptions: Record<string, undefined> = {};
+                for (const key of Object.keys(prevProps.options ?? {})) {
+                    if (!(key in (options ?? {}))) removedOptions[key] = undefined;
+                }
+
                 editor.updateOptions({
+                    ...removedOptions,
                     ...(className ? { extraEditorClassName: className } : {}),
                     ...options
                 });
