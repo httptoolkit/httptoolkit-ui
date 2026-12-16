@@ -107,6 +107,7 @@ class SendPage extends React.Component<{
             selectRequest,
             moveSelection,
             deleteRequest,
+            renameRequest,
             selectedRequest,
             addRequestInput
         } = this.props.sendStore;
@@ -122,6 +123,7 @@ class SendPage extends React.Component<{
                 onSelectTab={selectRequest}
                 onMoveSelection={moveSelection}
                 onCloseTab={deleteRequest}
+                onRenameTab={renameRequest}
                 onAddTab={addRequestInput}
                 onContextMenu={handleContextMenuEvent}
             />

@@ -8,7 +8,7 @@ import { RequestInput, SendRequest } from '../../model/send/send-request-model';
 import { getMethodColor } from '../../model/events/categorization';
 import { ContextMenuItem } from '../../model/ui/context-menu';
 
-import { UnstyledButton } from '../common/inputs';
+import { TextInput, UnstyledButton } from '../common/inputs';
 import { IconButton } from '../common/icon-button';
 
 export const TAB_BAR_HEIGHT = '38px';
@@ -80,6 +80,17 @@ const TabName = styled.span`
     }
 `;
 
+const TabNameInput = styled(TextInput)`
+    flex-basis: 100%;
+    flex-grow: 1;
+    flex-shrink: 1;
+
+    margin: 6px;
+    padding: 0 6px;
+
+    font-size: ${p => p.theme.textSize};
+`;
+
 const CloseTabButton = styled(IconButton)`
 `;
 
@@ -113,14 +124,57 @@ const TabButton = styled(UnstyledButton).attrs((p: { selected: boolean }) => ({
     }
 `;
 
+const TabNameEditor = (props: {
+    initialName: string,
+    onSave: (name: string, viaKeyboard: boolean) => void,
+    onCancel: () => void
+}) => {
+    const [name, setName] = React.useState(props.initialName);
+    const isDoneRef = React.useRef(false);
+
+    const finish = (save: boolean, viaKeyboard: boolean) => {
+        if (isDoneRef.current) return;
+        isDoneRef.current = true;
+        if (save) props.onSave(name, viaKeyboard);
+        else props.onCancel();
+    };
+
+    const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+        // Stop tab-list key handling (Delete to close, arrows to move, etc) while typing:
+        event.stopPropagation();
+
+        if (event.key === 'Enter') finish(true, true);
+        else if (event.key === 'Escape') finish(false, true);
+    };
+
+    return <TabNameInput
+        aria-label='Tab name'
+        placeholder='Tab name'
+        value={name}
+        autoFocus
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => setName(e.currentTarget.value)}
+        onKeyDown={onKeyDown}
+        onBlur={() => finish(true, false)}
+        onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+        onContextMenu={(e) => e.stopPropagation()}
+    />;
+};
+
 const SendTab = observer((props: {
     sendRequest: SendRequest,
     isSelectedTab: boolean,
+    isRenaming: boolean,
     onSelectTab: (request: SendRequest) => void,
     onCloseTab: (request: SendRequest) => void,
+    onStartRename: (request: SendRequest) => void,
+    onRename: (request: SendRequest, name: string) => void,
+    onEndRename: (refocusTab: boolean) => void,
     onContextMenu: (event: React.MouseEvent, request: SendRequest) => void
 }) => {
-    const { request } = props.sendRequest;
+    const { request, name } = props.sendRequest;
+    const urlLabel = request.url.replace(/^https?:\/\//, '');
 
     const onTabClick = React.useCallback(() => {
         props.onSelectTab(props.sendRequest)
@@ -141,27 +195,52 @@ const SendTab = observer((props: {
         props.onContextMenu(event, props.sendRequest);
     }, [props.onContextMenu, props.sendRequest]);
 
+    const onDoubleClick = React.useCallback(() => {
+        props.onStartRename(props.sendRequest);
+    }, [props.onStartRename, props.sendRequest]);
+
+    const onSaveName = React.useCallback((newName: string, viaKeyboard: boolean) => {
+        props.onRename(props.sendRequest, newName);
+        props.onEndRename(viaKeyboard);
+    }, [props.onRename, props.onEndRename, props.sendRequest]);
+
+    const onCancelRename = React.useCallback(() => {
+        props.onEndRename(true);
+    }, [props.onEndRename]);
+
     return <TabContainer
         selected={props.isSelectedTab}
         onClick={onTabClick}
         onAuxClick={onTaxAuxClick}
+        onDoubleClick={onDoubleClick}
         onContextMenu={onContextMenu}
     >
-        <TabButton
-            selected={props.isSelectedTab}
-            tabIndex={props.isSelectedTab ? 0 : -1}
-        >
-            <TabMethodMarker method={request.method}>
-                { request.method }
-            </TabMethodMarker>
+        { props.isRenaming
+            ? <TabNameEditor
+                initialName={name ?? ''}
+                onSave={onSaveName}
+                onCancel={onCancelRename}
+            />
+            : <TabButton
+                selected={props.isSelectedTab}
+                tabIndex={props.isSelectedTab ? 0 : -1}
+                title={name ? `${name} (${request.method} ${urlLabel})` : undefined}
+            >
+                { name
+                    ? <TabName>{ name }</TabName>
+                    : <>
+                        <TabMethodMarker method={request.method}>
+                            { request.method }
+                        </TabMethodMarker>
 
-            <TabName>{
-                request.url.replace(/^https?:\/\//, '') || ''
-            }</TabName>
-        </TabButton>
+                        <TabName>{ urlLabel }</TabName>
+                    </>
+                }
+            </TabButton>
+        }
 
         {
-            props.isSelectedTab && <CloseTabButton
+            props.isSelectedTab && !props.isRenaming && <CloseTabButton
                 title='Close this tab'
                 icon={['fas', 'times']}
                 onClick={onCloseClick}
@@ -177,10 +256,17 @@ export const SendTabs = observer((props: {
     onSelectTab: (sendRequest: SendRequest) => void;
     onMoveSelection: (distance: number) => void;
     onCloseTab: (sendRequest: SendRequest) => void;
+    onRenameTab: (sendRequest: SendRequest, name: string) => void;
     onAddTab: (requestInput?: RequestInput) => void;
     onContextMenu: (event: React.MouseEvent, items: readonly ContextMenuItem<void>[]) => void;
 }) => {
     const containerRef = React.useRef<HTMLDivElement>(null);
+    const [renamingTabId, setRenamingTabId] = React.useState<string | undefined>();
+
+    const startRename = React.useCallback((sendRequest: SendRequest) => {
+        props.onSelectTab(sendRequest);
+        setRenamingTabId(sendRequest.id);
+    }, [props.onSelectTab]);
 
     const focusSelectedEvent = React.useCallback(() => {
         const container = containerRef.current;
@@ -191,9 +277,17 @@ export const SendTabs = observer((props: {
         selectedTab.focus();
     }, [containerRef]);
 
+    const endRename = React.useCallback((refocusTab: boolean) => {
+        setRenamingTabId(undefined);
+        if (refocusTab) requestAnimationFrame(() => focusSelectedEvent());
+    }, [focusSelectedEvent]);
+
     const onKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLElement>) => {
         // Note that selected tab === focused tab so no worries differentiating the two
-        if (event.key === 'Delete') {
+        if (event.key === 'F2') {
+            startRename(props.selectedTab);
+            return;
+        } else if (event.key === 'Delete') {
             props.onCloseTab(props.selectedTab);
         } else if (event.key === 'ArrowRight') {
             props.onMoveSelection(1);
@@ -209,7 +303,7 @@ export const SendTabs = observer((props: {
 
         // In all the above cases, we want to update the focus to match:
         requestAnimationFrame(() => focusSelectedEvent());
-    }, [props.onCloseTab, props.selectedTab, props.onMoveSelection, focusSelectedEvent]);
+    }, [props.onCloseTab, props.selectedTab, props.onMoveSelection, focusSelectedEvent, startRename]);
 
     const onAddButtonKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLElement>) => {
         event.stopPropagation();
@@ -218,6 +312,11 @@ export const SendTabs = observer((props: {
     const onContextMenu = React.useCallback((event: React.MouseEvent, request: SendRequest) => {
         event.preventDefault();
         props.onContextMenu(event, [
+            {
+                type: 'option',
+                label: 'Rename Tab',
+                callback: () => startRename(request)
+            },
             {
                 type: 'option',
                 label: 'Duplicate Tab',
@@ -239,7 +338,7 @@ export const SendTabs = observer((props: {
                 }
             }
         ]);
-    }, [props.onAddTab, props.onCloseTab, props.sendRequests]);
+    }, [props.onAddTab, props.onCloseTab, props.sendRequests, startRename]);
 
     return <TabsContainer
         ref={containerRef}
@@ -252,8 +351,12 @@ export const SendTabs = observer((props: {
                     key={sendRequest.id}
                     sendRequest={sendRequest}
                     isSelectedTab={isSelectedTab}
+                    isRenaming={renamingTabId === sendRequest.id}
                     onSelectTab={props.onSelectTab}
                     onCloseTab={props.onCloseTab}
+                    onStartRename={startRename}
+                    onRename={props.onRenameTab}
+                    onEndRename={endRename}
                     onContextMenu={onContextMenu}
                 />
             })

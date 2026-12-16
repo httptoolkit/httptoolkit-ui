@@ -78,6 +78,7 @@ export class SendStore {
     addRequestInput(requestInput = new RequestInput()): RequestInput {
         const newSendRequest = observable({
             id: crypto.randomUUID(),
+            name: undefined,
             request: requestInput,
             sentExchange: undefined
         });
@@ -108,6 +109,11 @@ export class SendStore {
 
         const newIndex = _.clamp(currentIndex + distance, 0, this.sendRequests.length - 1);
         this.selectRequest(this.sendRequests[newIndex]);
+    }
+
+    @action.bound
+    renameRequest(sendRequest: SendRequest, name: string) {
+        sendRequest.name = name.trim() || undefined;
     }
 
     @action.bound
