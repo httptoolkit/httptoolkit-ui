@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { observer } from 'mobx-react';
 
-import { RawHeaders } from '../../types';
+import { ToggleableRawHeaders } from '../../model/http/headers';
 
 import {
     CollapsibleCardHeading,
@@ -16,8 +16,8 @@ import { ExpandShrinkButton } from '../common/expand-shrink-button';
 import { CollapsingButtons } from '../common/collapsing-buttons';
 
 export interface SendRequestHeadersProps extends ExpandableCardProps {
-    headers: RawHeaders;
-    updateHeaders: (headers: RawHeaders) => void;
+    headers: ToggleableRawHeaders;
+    updateHeaders: (headers: ToggleableRawHeaders) => void;
 }
 
 export const SendRequestHeadersCard = observer(({
@@ -43,6 +43,7 @@ export const SendRequestHeadersCard = observer(({
         <SendCardScrollableWrapper>
             <EditableRawHeaders
                 preserveKeyCase={true}
+                allowDisabling={true}
                 headers={headers}
                 onChange={updateHeaders}
             />

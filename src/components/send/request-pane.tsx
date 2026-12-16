@@ -5,7 +5,7 @@ import { disposeOnUnmount, inject, observer } from 'mobx-react';
 import * as portals from 'react-reverse-portal';
 import * as HarFormat from 'har-format';
 
-import { RawHeaders } from '../../types';
+import { ToggleableRawHeaders } from '../../model/http/headers';
 
 import { AccountStore } from '../../model/account/account-store';
 import { RulesStore } from '../../model/rules/rules-store';
@@ -127,7 +127,7 @@ export class RequestPane extends React.Component<{
             />
             <SendRequestBodyCard
                 {...this.cardProps.requestBody}
-                headers={requestInput.headers}
+                headers={requestInput.enabledHeaders}
                 contentType={requestInput.requestContentType}
                 onContentTypeUpdated={this.updateRequestContentType}
                 body={requestInput.rawBody}
@@ -148,7 +148,7 @@ export class RequestPane extends React.Component<{
     }
 
     @action.bound
-    updateHeaders(headers: RawHeaders) {
+    updateHeaders(headers: ToggleableRawHeaders) {
         const { requestInput } = this.props;
         requestInput.headers = headers;
     }

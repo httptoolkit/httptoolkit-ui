@@ -1,7 +1,7 @@
 import * as _ from 'lodash';
 import * as Mockttp from 'mockttp';
 import * as serializr from 'serializr';
-import { observable } from 'mobx';
+import { computed, observable, toJS } from 'mobx';
 import * as HarFormat from 'har-format';
 
 import {
@@ -21,7 +21,13 @@ import {
     syncFormattingToContentType,
     syncUrlToHeaders
 } from '../http/editable-request-parts';
-import { getHeaderValue, h2HeadersToH1, rawHeadersToHeaders } from '../http/headers';
+import {
+    getEnabledHeaders,
+    getHeaderValue,
+    h2HeadersToH1,
+    rawHeadersToHeaders,
+    ToggleableRawHeaders
+} from '../http/headers';
 import { parseHarRequest } from '../http/har';
 
 // This is our model of a Request for sending. Similar to the API model,
@@ -35,7 +41,12 @@ export class RequestInput {
     public url = '';
 
     @observable
-    public headers: RawHeaders = [];
+    public headers: ToggleableRawHeaders = [];
+
+    @computed
+    get enabledHeaders(): RawHeaders {
+        return getEnabledHeaders(this.headers);
+    }
 
     @observable
     public requestContentType: EditableContentType = 'text';
@@ -47,7 +58,7 @@ export class RequestInput {
         existingData?: {
             method: string,
             url: string,
-            headers: RawHeaders,
+            headers: ToggleableRawHeaders,
             requestContentType: EditableContentType,
             rawBody: Buffer | EditableBody
         }
@@ -57,7 +68,7 @@ export class RequestInput {
         if (existingData) {
             this.method = existingData.method;
             this.url = existingData.url;
-            this.headers = existingData.headers;
+            this.headers = toJS(existingData.headers);
             this.requestContentType = existingData.requestContentType;
 
             const rawBody = existingData.rawBody instanceof EditableBody
@@ -67,13 +78,13 @@ export class RequestInput {
             this.rawBody = new EditableBody(
                 rawBody,
                 undefined,
-                () => this.headers
+                () => this.enabledHeaders
             );
         } else {
             this.rawBody = new EditableBody(
                 Buffer.from([]),
                 undefined,
-                () => this.headers
+                () => this.enabledHeaders
             );
         }
 
@@ -102,7 +113,10 @@ export interface SendRequest {
 const requestInputSchema = serializr.createModelSchema(RequestInput, {
     method: serializr.primitive(),
     url: serializr.primitive(),
-    headers: serializr.list(serializr.list(serializr.primitive())),
+    headers: serializr.custom(
+        (headers: ToggleableRawHeaders) => toJS(headers), // Deep read, so in-place header changes are persisted
+        (json: ToggleableRawHeaders) => json
+    ),
     requestContentType: serializr.primitive(),
 
     rawBody: serializr.custom(
@@ -178,8 +192,8 @@ export function buildSentExchangeRequest(
         url: requestInput.url,
         protocol: url.protocol.slice(0, -1),
         path: url.pathname,
-        headers: rawHeadersToHeaders(requestInput.headers),
-        rawHeaders: _.cloneDeep(requestInput.headers),
+        headers: rawHeadersToHeaders(requestInput.enabledHeaders),
+        rawHeaders: _.cloneDeep(requestInput.enabledHeaders),
         body,
         timingEvents: { startTime: Date.now() } as TimingEvents,
         tags: ['httptoolkit:manually-sent-request']

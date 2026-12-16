@@ -22,11 +22,13 @@ import {
 } from '../../util/buffer';
 import { formatDuration } from '../../util/text';
 import {
+    getEnabledHeaders,
     getHeaderValue,
     headersToRawHeaders,
     rawHeadersToHeaders,
     HEADER_NAME_REGEX,
-    setHeaderValue
+    setHeaderValue,
+    ToggleableRawHeaders
 } from '../../model/http/headers';
 import {
     ADVANCED_PATCH_TRANSFORMS,
@@ -492,8 +494,8 @@ class StaticResponseStepConfig extends StepConfig<StaticResponseStep | RejectWeb
     }
 
     @action.bound
-    onHeadersChanged(rawHeaders: RawHeaders) {
-        this.rawHeaders = rawHeaders;
+    onHeadersChanged(headers: ToggleableRawHeaders) {
+        this.rawHeaders = getEnabledHeaders(headers);
     }
 
     @action.bound

@@ -3,11 +3,15 @@ import * as React from 'react';
 import { action } from 'mobx';
 import { observer } from 'mobx-react';
 
-import { BreakpointResponseResult, HttpExchange, RawHeaders } from '../../../types';
+import { BreakpointResponseResult, HttpExchange } from '../../../types';
 import { styled, Theme } from '../../../styles';
 
 import { getStatusColor } from '../../../model/events/categorization';
-import { withHeaderValue } from '../../../model/http/headers';
+import {
+    getEnabledHeaders,
+    ToggleableRawHeaders,
+    withHeaderValue
+} from '../../../model/http/headers';
 
 import {
     CollapsibleCardHeading,
@@ -75,8 +79,8 @@ export class HttpBreakpointResponseCard extends React.Component<ResponseBreakpoi
     }
 
     @action.bound
-    onHeadersChanged(rawHeaders: RawHeaders) {
-        this.props.onChange({ rawHeaders });
+    onHeadersChanged(headers: ToggleableRawHeaders) {
+        this.props.onChange({ rawHeaders: getEnabledHeaders(headers) });
     }
 
     @action.bound

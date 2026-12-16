@@ -4,50 +4,50 @@ import { action, observable, reaction, runInAction } from 'mobx';
 import { disposeOnUnmount, observer } from 'mobx-react';
 
 import { RawHeaders } from '../../types';
-import { HEADER_NAME_PATTERN } from '../../model/http/headers';
+import {
+    getEnabledHeaders,
+    HEADER_NAME_PATTERN,
+    ToggleableRawHeaders
+} from '../../model/http/headers';
 
-import { EditablePairs, PairsArray } from './editable-pairs';
+import { EditablePairs, Pair, PairsArray } from './editable-pairs';
 
-const tupleArrayToPairsArray = (headers: RawHeaders): PairsArray =>
-    headers.map(([key, value]) => ({ key, value }));
+const rawHeadersAsEditablePairs = (rawHeaders: ToggleableRawHeaders): PairsArray =>
+    rawHeaders.map(([key, value, options]) => {
+        const pair: Pair = { key, value };
+        // HTTP/2 pseudo-headers can't be edited:
+        if (key.startsWith(':')) pair.readOnly = true;
+        if (options?.disabled) pair.disabled = true;
+        return pair;
+    });
 
-const withH2HeadersDisabled = (headers: PairsArray): PairsArray =>
-    headers.map(({ key, value }) =>
-        key.startsWith(':')
-        ? { key, value, disabled: true }
-        : { key, value }
+const outputToRawHeaders = (output: PairsArray): ToggleableRawHeaders =>
+    output.map(({ key, value, disabled }) => disabled
+        ? [key, value, { disabled: true }]
+        : [key, value]
     );
-
-const rawHeadersAsEditablePairs = (rawHeaders: RawHeaders) => {
-    return withH2HeadersDisabled(tupleArrayToPairsArray(rawHeaders));
-};
-
-const outputToRawHeaders = (output: PairsArray): RawHeaders =>
-    output.map(({ key, value }) => [key, value]);
 
 const stripPseudoHeaders = (headers: PairsArray): PairsArray =>
     // Strip leading colons - HTTP/2 headers should never be entered raw (but don't lower case)
-    headers.map(({ key, value, disabled }) => ({
-        key: !disabled && key.startsWith(':')
-            ? key.slice(1)
-            : key,
-        value,
-        disabled
+    headers.map((pair) => ({
+        ...pair,
+        key: !pair.readOnly && pair.key.startsWith(':')
+            ? pair.key.slice(1)
+            : pair.key
     }));
 
 const stripPseudoHeadersAndLowercase = (headers: PairsArray): PairsArray =>
     // Lowercase header keys, and strip any leading colons - HTTP/2 headers should never be entered raw
-    headers.map(({ key, value, disabled }) => ({
-        key: !disabled && key.startsWith(':')
-            ? key.slice(1).toLowerCase()
-            : key.toLowerCase(),
-        value,
-        disabled
+    headers.map((pair) => ({
+        ...pair,
+        key: !pair.readOnly && pair.key.startsWith(':')
+            ? pair.key.slice(1).toLowerCase()
+            : pair.key.toLowerCase()
     }));
 
 interface EditableRawHeadersProps {
-    headers: RawHeaders;
-    onChange: (headers: RawHeaders) => void;
+    headers: ToggleableRawHeaders;
+    onChange: (headers: ToggleableRawHeaders) => void;
 
     // It's unclear whether you're strictly allowed completely empty header values, but it's definitely
     // not recommended and poorly supported. By default we disable it except for special use cases.
@@ -58,14 +58,17 @@ interface EditableRawHeadersProps {
     // Nonetheless, sometimes (breakpoints) you want to ignore that and edit with case regardless
     // because the real raw headers have existing cases and otherwise it's weird:
     preserveKeyCase?: boolean;
+
+    // Show a toggle per header, to switch headers off without removing them
+    allowDisabling?: boolean;
 }
 
 export const EditableRawHeaders = observer((
     props: EditableRawHeadersProps
 ) => {
-    const { headers, onChange, allowEmptyValues, preserveKeyCase } = props;
+    const { headers, onChange, allowEmptyValues, preserveKeyCase, allowDisabling } = props;
 
-    return <EditablePairs<RawHeaders>
+    return <EditablePairs<ToggleableRawHeaders>
         pairs={rawHeadersAsEditablePairs(headers)}
         onChange={onChange}
         transformInput={
@@ -76,6 +79,7 @@ export const EditableRawHeaders = observer((
         convertResult={outputToRawHeaders}
 
         allowEmptyValues={allowEmptyValues}
+        allowDisabling={allowDisabling}
 
         keyValidation={HEADER_NAME_PATTERN}
         keyTitle="Header names must contain only alphanumeric characters and !#$%&'*+-.^_`|~ symbols"
@@ -129,7 +133,8 @@ export class EditableHeaders<T> extends React.Component<EditableHeadersProps<T>>
     }
 
     @action.bound
-    onChangeRawHeaders(rawHeaders: RawHeaders) {
+    onChangeRawHeaders(output: ToggleableRawHeaders) {
+        const rawHeaders = getEnabledHeaders(output);
         this.rawHeaders = rawHeaders;
 
         const { allowEmptyValues, convertFromRawHeaders, onChange, onInvalidState } = this.props;

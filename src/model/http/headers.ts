@@ -44,13 +44,22 @@ export const rawHeadersToHeaders = (headers: RawHeaders): Headers =>
 export const withoutPseudoHeaders = (headers: RawHeaders): RawHeaders =>
     headers.filter(([key]) => !key.startsWith(':'));
 
+// Raw headers with optional UI-only metadata. Disabled headers are switched off by the user,
+// and must be dropped (see getEnabledHeaders) before real use.
+export type ToggleableRawHeaders = Array<[key: string, value: string, options?: { disabled?: boolean }]>;
+
+export const getEnabledHeaders = (headers: ToggleableRawHeaders): RawHeaders =>
+    headers
+        .filter(([_key, _value, options]) => !options?.disabled)
+        .map(([key, value]) => [key, value]);
+
 /**
  * Get the header value for the given header key. Case insensitive. If there are multiple values,
  * this will return the last value. If there are no values or the headers themselves aren't defined,
  * this returns undefined.
  */
 export function getHeaderValue(
-    headers: Headers | RawHeaders | undefined,
+    headers: Headers | ToggleableRawHeaders | undefined,
     headerKey: Lowercase<string>
 ): string | undefined {
     if (Array.isArray(headers)) {
@@ -96,7 +105,7 @@ export const getHeaderValues = (headers: Headers | RawHeaders, headerKey: string
  * for headers that could legally have multiple values present.
  */
 export const setHeaderValue = (
-    headers: Headers | RawHeaders,
+    headers: Headers | ToggleableRawHeaders,
     headerKey: string,
     headerValue: string,
     options: { prepend?: true } = {}
@@ -124,7 +133,7 @@ export const setHeaderValue = (
  * multiple values are present others may remain. In general you probably don't want to use this
  * for headers that could legally have multiple values present.
  */
-export const removeHeader = (headers: Headers | RawHeaders, headerKey: string) => {
+export const removeHeader = (headers: Headers | ToggleableRawHeaders, headerKey: string) => {
     const lowercaseHeaderKey = headerKey.toLowerCase();
 
     if (Array.isArray(headers)) {

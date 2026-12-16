@@ -1,9 +1,16 @@
+import * as _ from 'lodash';
 import { reaction } from 'mobx';
 
-import { RawHeaders } from '../../types';
-import { getHeaderValue, setHeaderValue, removeHeader } from './headers';
+import { getHeaderValue, setHeaderValue, removeHeader, ToggleableRawHeaders } from './headers';
 import { EditableBody } from './editable-body';
 import { EditableContentType, getDefaultMimeType, getEditableContentType } from '../events/content-types';
+
+// Disabled headers are left in place instead, so they're updated (and stay disabled) when
+// a value is next available, rather than being recreated as enabled headers later.
+function removeUnlessDisabled(headers: ToggleableRawHeaders, headerKey: Lowercase<string>) {
+    const header = _.findLast(headers, ([key]) => key.toLowerCase() === headerKey);
+    if (header && !header[2]?.disabled) removeHeader(headers, headerKey);
+}
 
 function getExpectedHost(url: string) {
     try {
@@ -17,7 +24,7 @@ function getExpectedHost(url: string) {
  * Whenever the observable result of getUrl changes, if the Host header in getHeaders was
  * previously in sync, we keep it in sync, updating the host header to match.
  */
-export function syncUrlToHeaders(getUrl: () => string, getHeaders: () => RawHeaders) {
+export function syncUrlToHeaders(getUrl: () => string, getHeaders: () => ToggleableRawHeaders) {
     const initialUrl = getUrl();
 
     // Track the previous value of the URL, so we know whether we were in sync before.
@@ -39,7 +46,7 @@ export function syncUrlToHeaders(getUrl: () => string, getHeaders: () => RawHead
             if (newHost) {
                 setHeaderValue(headers, 'host', newHost, { prepend: true });
             } else {
-                removeHeader(headers, 'host');
+                removeUnlessDisabled(headers, 'host');
             }
         }
 
@@ -47,7 +54,7 @@ export function syncUrlToHeaders(getUrl: () => string, getHeaders: () => RawHead
     });
 }
 
-function getFramingHeader(headers: RawHeaders): 'transfer-encoding' | 'content-length' | undefined {
+function getFramingHeader(headers: ToggleableRawHeaders): 'transfer-encoding' | 'content-length' | undefined {
     return getHeaderValue(headers, 'transfer-encoding')
         ? 'transfer-encoding'
     : getHeaderValue(headers, 'content-length')
@@ -58,7 +65,7 @@ function getFramingHeader(headers: RawHeaders): 'transfer-encoding' | 'content-l
 /**
  * Maintains the invariant of a content-length header matching the encoded body size.
  */
-export function syncBodyToContentLength(body: EditableBody, getHeaders: () => RawHeaders) {
+export function syncBodyToContentLength(body: EditableBody, getHeaders: () => ToggleableRawHeaders) {
     // Track the last known length of the body. Undefined if we haven't yet seen an
     // encoded result (initial load).
     let lastBodyLength = body.latestEncodedLength;
@@ -77,7 +84,7 @@ export function syncBodyToContentLength(body: EditableBody, getHeaders: () => Ra
         const framingHeader = getFramingHeader(headers);
         if (!bodyLength) {
             // The body has been removed - drop framing headers if present
-            if (framingHeader) removeHeader(headers, framingHeader);
+            if (framingHeader) removeUnlessDisabled(headers, framingHeader);
         } else if (!lastBodyLength) {
             // The first update to the body (initial load, or first character entered)
             if (!framingHeader || framingHeader === 'content-length') {
@@ -100,7 +107,7 @@ export function syncBodyToContentLength(body: EditableBody, getHeaders: () => Ra
 }
 
 export function syncFormattingToContentType(
-    getHeaders: () => RawHeaders,
+    getHeaders: () => ToggleableRawHeaders,
     getEditorFormatting: () => EditableContentType,
     setEditorFormatting: (format: EditableContentType) => void
 ) {

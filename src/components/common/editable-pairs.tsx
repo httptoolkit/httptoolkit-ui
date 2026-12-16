@@ -8,7 +8,13 @@ import { styled } from '../../styles';
 import { Button, TextInput } from './inputs';
 import { Icon } from '../../icons';
 
-export type Pair = { key: string, value: string, disabled?: true };
+export type Pair = {
+    key: string,
+    value: string,
+    readOnly?: true,
+    // Disabled pairs stay editable, but are switched off by the user (only with allowDisabling)
+    disabled?: true
+};
 export type PairsArray = Array<Pair>;
 
 interface EditablePairsProps<R = PairsArray> {
@@ -39,6 +45,9 @@ interface EditablePairsProps<R = PairsArray> {
 
     // Disabled by default, but can be useful in some cases
     allowEmptyValues?: boolean;
+
+    // Show a checkbox per pair, to switch individual pairs off without removing them
+    allowDisabling?: boolean;
 }
 
 const ReadOnlyPairsContainer = styled.div`
@@ -47,12 +56,34 @@ const ReadOnlyPairsContainer = styled.div`
     grid-template-columns: 1fr 2fr;
 `;
 
-const EditablePairsContainer = styled(ReadOnlyPairsContainer)`
-    grid-template-columns: 1fr 2fr min-content;
+const EditablePairsContainer = styled(ReadOnlyPairsContainer)<{ allowDisabling?: boolean }>`
+    grid-template-columns: ${p => p.allowDisabling
+        ? 'min-content 1fr 2fr min-content'
+        : '1fr 2fr min-content'
+    };
 
     > :last-child {
-        grid-column: 2 / span 2;
+        grid-column: ${p => p.allowDisabling ? '3' : '2'} / span 2;
     }
+
+    > :nth-last-child(2) {
+        grid-column: ${p => p.allowDisabling ? '2' : '1'};
+    }
+`;
+
+const PairToggle = styled.input.attrs(() => ({
+    type: 'checkbox'
+}))`
+    align-self: center;
+    margin: 0 2px;
+    cursor: pointer;
+`;
+
+const PairInput = styled(TextInput)<{ pairDisabled?: boolean }>`
+    ${p => p.pairDisabled && `
+        opacity: 0.5;
+        text-decoration: line-through;
+    `}
 `;
 
 const PairDeleteButton = styled(Button)`
@@ -120,7 +151,7 @@ export class EditablePairs<R> extends React.Component<EditablePairsProps<R>> {
             let { keyValidation, valueValidation } = this.props;
             if (!_.isFunction(keyValidation) && !_.isFunction(valueValidation)) return;
 
-            const inputs = this.containerRef?.current?.querySelectorAll('input');
+            const inputs = this.containerRef?.current?.querySelectorAll<HTMLInputElement>('input:not([type=checkbox])');
             if (!inputs) return;
 
             this.values.forEach((pair, i) => {
@@ -187,7 +218,8 @@ export class EditablePairs<R> extends React.Component<EditablePairsProps<R>> {
             keyValidation,
             keyPlaceholder,
             valuePlaceholder,
-            allowEmptyValues
+            allowEmptyValues,
+            allowDisabling
         } = this.props;
 
         const { values, onChangeValues, containerRef } = this;
@@ -199,14 +231,30 @@ export class EditablePairs<R> extends React.Component<EditablePairsProps<R>> {
         return <EditablePairsContainer
             className={className}
             ref={containerRef}
+            allowDisabling={allowDisabling}
         >
-            { _.flatMap(values, ({ key, value, disabled }, i) => [
-                <TextInput
+            { _.flatMap(values, ({ key, value, readOnly, disabled }, i) => [
+                ...(allowDisabling ? [
+                    <PairToggle
+                        key={`${i}-toggle`}
+                        checked={!disabled}
+                        disabled={readOnly}
+                        title={disabled ? 'Enable this entry' : 'Disable this entry'}
+                        aria-label={`Enable ${key || 'this entry'}`}
+                        onChange={action((event: React.ChangeEvent<HTMLInputElement>) => {
+                            if (event.target.checked) delete values[i].disabled;
+                            else values[i].disabled = true;
+                            onChangeValues(values);
+                        })}
+                    />
+                ] : []),
+                <PairInput
                     value={key}
                     required
                     pattern={keyPattern}
                     title={keyTitle}
-                    disabled={disabled}
+                    disabled={readOnly}
+                    pairDisabled={disabled}
                     spellCheck={false}
                     key={`${i}-key`}
                     onChange={action((event: React.ChangeEvent<HTMLInputElement>) => {
@@ -215,10 +263,11 @@ export class EditablePairs<R> extends React.Component<EditablePairsProps<R>> {
                         onChangeValues(values);
                     })}
                 />,
-                <TextInput
+                <PairInput
                     value={value}
                     required={!allowEmptyValues}
-                    disabled={disabled}
+                    disabled={readOnly}
+                    pairDisabled={disabled}
                     spellCheck={false}
                     key={`${i}-val`}
                     onChange={action((event: React.ChangeEvent<HTMLInputElement>) => {
@@ -229,7 +278,7 @@ export class EditablePairs<R> extends React.Component<EditablePairsProps<R>> {
                 />,
                 <PairDeleteButton
                     key={`${i}-del`}
-                    disabled={disabled}
+                    disabled={readOnly}
                     onClick={action(() => {
                         values.splice(i, 1);
                         onChangeValues(values);
@@ -238,7 +287,9 @@ export class EditablePairs<R> extends React.Component<EditablePairsProps<R>> {
                     <Icon icon={['far', 'trash-alt']} />
                 </PairDeleteButton>
             ]).concat([
-                <TextInput
+                // These must be the same component type as the row inputs above: typing here creates
+                // a row whose input takes over this key, and React must reuse the element to keep focus.
+                <PairInput
                     value=''
                     pattern={keyPattern}
                     placeholder={keyPlaceholder}
@@ -250,7 +301,7 @@ export class EditablePairs<R> extends React.Component<EditablePairsProps<R>> {
                         onChangeValues(values);
                     })}
                 />,
-                <TextInput
+                <PairInput
                     value=''
                     placeholder={valuePlaceholder}
                     spellCheck={false}

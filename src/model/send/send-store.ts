@@ -190,7 +190,7 @@ export class SendStore {
                 {
                     url: requestInput.url,
                     method: requestInput.method,
-                    headers: requestInput.headers,
+                    headers: requestInput.enabledHeaders,
                     rawBody: encodedBody
                 },
                 requestOptions,
