@@ -9,7 +9,7 @@ import { uploadFile, Ctrl } from '../../util/ui';
 
 import { AccountStore } from '../../model/account/account-store';
 import { EventsStore } from '../../model/events/events-store';
-import { exportEventsAsBulkHar } from '../../model/ui/export';
+import { exportFilteredHar } from '../../model/ui/export';
 import { logError } from '../../errors';
 import { formatAjvError } from '../../util/json-schema';
 
@@ -32,21 +32,31 @@ export const ExportAsHarButton = inject('accountStore')(observer((props: {
     events: ReadonlyArray<ViewableEvent>
 }) => {
     const isPaidUser = props.accountStore!.user.isPaidUser();
+    const [saving, setSaving] = React.useState(false);
 
     return <IconButton
         icon={['fas', 'save']}
         title={
-            isPaidUser
+            saving ? 'Saving HAR file…' : isPaidUser
                 ? 'Export these exchanges as a HAR file'
                 : (
                     'With Pro: Export requests & responses as a HAR file, ' +
                     'to save for later or share with others'
                 )
         }
-        disabled={!isPaidUser || props.events.length === 0}
-        onClick={() => exportEventsAsBulkHar(props.events, `HTTPToolkit_${
-            dateFns.format(Date.now(), 'YYYY-MM-DD_HH-mm')
-        }.har`)}
+        disabled={!isPaidUser || saving || props.events.length === 0}
+        onClick={async () => {
+            setSaving(true);
+            try {
+                await exportFilteredHar(props.events.slice(), `HTTPToolkit_${
+                    dateFns.format(Date.now(), 'YYYY-MM-DD_HH-mm')
+                }.har`);
+            } catch (error) {
+                alert(`Could not save HAR file.\n\n${error}`);
+            } finally {
+                setSaving(false);
+            }
+        }}
     />
 }));
 
