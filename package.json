@@ -115,7 +115,7 @@
     "openapi-directory": "^1.3.0",
     "openapi3-ts": "^1.3.0",
     "polished": "^4.3.1",
-    "posthog-js": "^1.57.2",
+    "posthog-js": "^1.467.3",
     "qrcode.react": "^4.2.0",
     "randexp": "^0.5.3",
     "react": "^18.2.0",
