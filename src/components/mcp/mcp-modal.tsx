@@ -82,11 +82,11 @@ const INTEGRATIONS: IntegrationConfig[] = [
         docsUrl: 'https://code.visualstudio.com/docs/copilot/customization/mcp-servers'
     },
     {
-        id: 'cursor',
-        name: 'Cursor',
-        description: 'Use HTTP Toolkit from Cursor\'s AI features by adding the following to ~/.cursor/mcp.json (or .cursor/mcp.json in your project):',
+        id: 'grok-build',
+        name: 'Grok Build',
+        description: 'Use HTTP Toolkit from Grok Build by adding the following to ~/.cursor/mcp.json (or .cursor/mcp.json in your project):',
         buildSnippet: jsonClientConfig,
-        docsUrl: 'https://docs.cursor.com/context/mcp'
+        docsUrl: 'https://docs.grok.com/build/agents-window/mcp'
     },
     {
         id: 'generic',
