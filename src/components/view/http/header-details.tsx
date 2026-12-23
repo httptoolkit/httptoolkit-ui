@@ -123,6 +123,7 @@ const LongHeaderValue = styled.span`
 const LongHeaderButton = styled(PillButton)`
     position: relative;
     z-index: 1;
+    user-select: none;
 
     vertical-align: middle;
     padding: 2px 4px;
@@ -171,6 +172,147 @@ const getHeaderDescription = (
     </p>
 };
 
+function getSelectedTextInNode(range: Range, node: Node): string {
+    const nodeRange = document.createRange();
+    nodeRange.selectNodeContents(node);
+
+    // Bail out if the selection range does not overlap this node:
+    if (
+        range.compareBoundaryPoints(Range.START_TO_END, nodeRange) <= 0 ||
+        range.compareBoundaryPoints(Range.END_TO_START, nodeRange) >= 0
+    ) {
+        return '';
+    }
+
+    const intersection = document.createRange();
+    if (range.compareBoundaryPoints(Range.START_TO_START, nodeRange) > 0) {
+        intersection.setStart(range.startContainer, range.startOffset);
+    } else {
+        intersection.setStart(node, 0);
+    }
+
+    if (range.compareBoundaryPoints(Range.END_TO_END, nodeRange) < 0) {
+        intersection.setEnd(range.endContainer, range.endOffset);
+    } else {
+        intersection.setEnd(
+            node,
+            node.nodeType === Node.TEXT_NODE
+                ? (node as Text).length
+                : node.childNodes.length
+        );
+    }
+
+    return intersection.toString();
+}
+
+function isInsideButton(node: Node, root: HTMLElement): boolean {
+    let current = node.parentElement;
+    while (current && current !== root) {
+        if (current.tagName === 'BUTTON') return true;
+        current = current.parentElement;
+    }
+    return false;
+}
+
+function getSelectedHeaderLine(range: Range, headerEl: HTMLElement): string {
+    const walker = document.createTreeWalker(headerEl, NodeFilter.SHOW_TEXT);
+    let text = '';
+    let current: Node | null;
+
+    while ((current = walker.nextNode())) {
+        if (isInsideButton(current, headerEl)) continue;
+        text += getSelectedTextInNode(range, current);
+    }
+
+    return text;
+}
+
+function getSelectedDescriptionLines(range: Range, descriptionEl: HTMLElement): string[] {
+    const lines: string[] = [];
+
+    const visit = (el: HTMLElement) => {
+        const hasBlockChild = Array.from(el.children).some(
+            (child) => getComputedStyle(child).display === 'block'
+        );
+
+        if (hasBlockChild) {
+            for (const child of Array.from(el.children)) {
+                if (child instanceof HTMLElement) visit(child);
+            }
+        } else {
+            const text = getSelectedTextInNode(range, el).trimEnd();
+            if (text) lines.push(text);
+        }
+    };
+
+    visit(descriptionEl);
+    return lines;
+}
+
+function getCopiedHeadersText(gridEl: HTMLElement, selection: Selection): string | undefined {
+    const lines: string[] = [];
+    let touchedHeaderCount = 0;
+    let touchedDescription = false;
+
+    for (let r = 0; r < selection.rangeCount; r++) {
+        const range = selection.getRangeAt(r);
+        if (range.collapsed) continue;
+
+        for (const section of Array.from(gridEl.children)) {
+            if (!(section instanceof HTMLElement)) continue;
+
+            const headerEl = section.querySelector(':scope > header');
+            if (headerEl instanceof HTMLElement) {
+                const headerLine = getSelectedHeaderLine(range, headerEl);
+                if (headerLine) {
+                    lines.push(headerLine);
+                    touchedHeaderCount++;
+                }
+            }
+
+            const descriptionEl = section.querySelector(':scope > div');
+            if (descriptionEl instanceof HTMLElement) {
+                const descLines = getSelectedDescriptionLines(range, descriptionEl);
+                if (descLines.length > 0) {
+                    lines.push(...descLines);
+                    touchedDescription = true;
+                }
+            }
+        }
+    }
+
+    // If the selection didn't touch any header row (e.g. only inside a description),
+    // let the browser's default copy behavior handle it.
+    if (touchedHeaderCount === 0) return undefined;
+
+    // If the selection stays inside a single key or a single value (no cross-column
+    // or multi-row selection), let the browser handle it natively too.
+    if (touchedHeaderCount === 1 && !touchedDescription && selection.rangeCount === 1) {
+        const range = selection.getRangeAt(0);
+        const startEl = range.startContainer.nodeType === Node.TEXT_NODE
+            ? range.startContainer.parentElement
+            : range.startContainer as HTMLElement;
+        const endEl = range.endContainer.nodeType === Node.TEXT_NODE
+            ? range.endContainer.parentElement
+            : range.endContainer as HTMLElement;
+
+        if (startEl && startEl === endEl) return undefined;
+    }
+
+    return lines.length > 0 ? lines.join('\n') : undefined;
+}
+
+const onCopyHeaders = (e: React.ClipboardEvent<HTMLElement>) => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !e.clipboardData) return;
+
+    const copiedText = getCopiedHeadersText(e.currentTarget, selection);
+    if (copiedText !== undefined) {
+        e.clipboardData.setData('text/plain', copiedText);
+        e.preventDefault();
+    }
+};
+
 export const HeaderDetails = inject('accountStore')(observer((props: {
     httpVersion: HttpVersion,
     headers: RawHeaders,
@@ -187,7 +329,7 @@ export const HeaderDetails = inject('accountStore')(observer((props: {
     // method, status, etc) are shown elsewhere.
     const normalHeaders = sortedHeaders.filter(([key]) => !key.startsWith(':'));
 
-    return <HeadersGrid>
+    return <HeadersGrid onCopy={onCopyHeaders}>
         { _.flatMap(normalHeaders, ([key, value], i) => {
             const docs = getHeaderDocs(key);
             const description = getHeaderDescription(
