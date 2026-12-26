@@ -71,6 +71,29 @@ describe('Cookie parsing', () => {
             ]);
         });
 
+        it('should preserve equals signs within cookie values', () => {
+            const result = parseSetCookieHeader([
+                'session=YWJjZA==; Path=/',
+                'prefs=theme=dark&lang=en'
+            ]);
+            expect(result).to.deep.equal([
+                { name: 'session', value: 'YWJjZA==', path: '/' },
+                { name: 'prefs', value: 'theme=dark&lang=en' }
+            ]);
+        });
+
+        it('should preserve equals signs within attribute values', () => {
+            const result = parseSetCookieHeader('name=value; Path=/x?y=z; Secure');
+            expect(result).to.deep.equal([
+                { name: 'name', value: 'value', path: '/x?y=z', secure: true }
+            ]);
+        });
+
+        it('should parse cookies with empty values', () => {
+            const result = parseSetCookieHeader('name=; Path=/');
+            expect(result).to.deep.equal([{ name: 'name', value: '', path: '/' }]);
+        });
+
         it('should handle case-insensitive attribute names', () => {
             const result = parseSetCookieHeader([
                 'name=value; PATH=/test; httponly; DOMAIN=example.com; SecURE',
