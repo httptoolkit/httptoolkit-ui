@@ -4,6 +4,7 @@ import { RequestInput } from "../../../../src/model/send/send-request-model";
 import {
     generateCodeSnippetFromRequestInput,
     estimateHarSize,
+    exportFilteredHar,
     planBulkHarExport
 } from "../../../../src/model/ui/export";
 import { RawTunnel } from "../../../../src/model/raw-tunnel";
@@ -92,6 +93,56 @@ describe("Code snippet generation from Send request inputs", () => {
         ).to.throw();
     });
 
+});
+
+describe('Filtered HAR download', () => {
+    it('treats picker cancellation as a no-op', async () => {
+        await exportFilteredHar([], 'test.har', async () => {
+            throw new DOMException('Cancelled', 'AbortError');
+        });
+    });
+
+    it('does not silently save cleared bodies as empty', async () => {
+        const event = getExchangeData({ requestBody: 'data' });
+        const calls: string[] = [];
+        const picker = async () => {
+            event.request.body.cleanup();
+            return {
+                createWritable: async () => ({
+                    write: async () => {},
+                    close: async () => { calls.push('close'); },
+                    abort: async () => { calls.push('abort'); }
+                })
+            } as unknown as FileSystemFileHandle;
+        };
+        try {
+            await exportFilteredHar([event], 'test.har', picker);
+            expect.fail('Expected a missing body failure');
+        } catch (error) {
+            expect(String(error)).to.include('cleared during export');
+        }
+        expect(calls).to.deep.equal(['abort']);
+    });
+
+    it('aborts a failed write without committing an incomplete file', async () => {
+        const failure = new Error('Disk full');
+        const calls: string[] = [];
+        const picker = async () => ({
+            createWritable: async () => ({
+                write: async () => { calls.push('write'); throw failure; },
+                close: async () => { calls.push('close'); },
+                abort: async () => { calls.push('abort'); }
+            })
+        } as unknown as FileSystemFileHandle);
+
+        try {
+            await exportFilteredHar([getExchangeData()], 'test.har', picker);
+            expect.fail('Expected a write failure');
+        } catch (error) {
+            expect(error).to.equal(failure);
+        }
+        expect(calls).to.deep.equal(['write', 'abort']);
+    });
 });
 
 describe("HAR export size checks", () => {
