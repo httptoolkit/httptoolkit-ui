@@ -29,7 +29,7 @@ export function parseSetCookieHeader(
     for (const header of headers) {
         const [cookieKV, ...parts] = header.split(";");
 
-        const [name, value] = (cookieKV?.split("=") ?? []);
+        const [name, value] = splitAtFirstEquals(cookieKV);
         if (!name || value === undefined) continue;
 
         const cookie: SetCookie = {
@@ -38,16 +38,22 @@ export function parseSetCookieHeader(
         };
 
         for (const part of parts) {
-            let [key, val] = part.split("=");
-            key = key.trim().toLowerCase();
-            val = val?.trim() ?? true;
-            cookie[key] = val;
+            const [key, val] = splitAtFirstEquals(part);
+            cookie[key.trim().toLowerCase()] = val?.trim() ?? true;
         }
 
         cookies.push(cookie);
     }
 
     return cookies;
+}
+
+// Cookie & attribute values can legally contain '=' themselves (e.g. base64 padding)
+// so only the first one is a separator. The value is undefined if there's no '=' at all.
+function splitAtFirstEquals(str: string): [key: string, value: string | undefined] {
+    const eqIdx = str.indexOf("=");
+    if (eqIdx === -1) return [str, undefined];
+    return [str.slice(0, eqIdx), str.slice(eqIdx + 1)];
 }
 
 export function parseCookieHeader(
