@@ -1,5 +1,5 @@
 import * as _ from 'lodash';
-import { UAParser } from 'ua-parser-js';
+import { UAParser, IResult } from 'ua-parser-js';
 import { get } from 'typesafe-get';
 
 import { popColor } from '../../styles';
@@ -19,7 +19,13 @@ function formatVersion(version: string | undefined): string {
     return ' ' + version.split('.').slice(0, 2).join('.').replace(/\.0$/, '');
 }
 
-const getSummary = (useragent: IUAParser.IResult) => {
+// Keeps intentional casing like 'macOS', while fixing raw tokens like 'linux'
+function capitalizeIfLowercase(value: string | undefined): string {
+    if (!value) return '';
+    return value === value.toLowerCase() ? _.upperFirst(value) : value;
+}
+
+const getSummary = (useragent: IResult) => {
     const hasOS = _(useragent.os).values().some();
     const hasBrowser = _(useragent.browser).values().some();
 
@@ -27,7 +33,7 @@ const getSummary = (useragent: IUAParser.IResult) => {
 
     if (hasOS || hasBrowser) {
         const osDescription = hasOS ?
-            ` (${_.upperFirst(useragent.os.name)}${formatVersion(useragent.os.version)})`
+            ` (${capitalizeIfLowercase(useragent.os.name)}${formatVersion(useragent.os.version)})`
         : '';
         const browserDescription = hasBrowser ?
             (useragent.browser.name || '') + formatVersion(useragent.browser.version)
@@ -52,7 +58,7 @@ function getArticle(nextWord: string): string {
     ) ? 'an ' : 'a ';
 }
 
-const getDescription = (useragent: IUAParser.IResult): string | undefined => {
+const getDescription = (useragent: IResult): string | undefined => {
     if (
         !useragent.browser.name &&
         !useragent.os.name &&
@@ -112,9 +118,13 @@ const isValidIconName = (name: string | undefined): name is SourceIconName => {
     return !!(name && _.has(SourceIcons, name));
 }
 
-const getIcon = (useragent: IUAParser.IResult) => {
+const getIcon = (useragent: IResult) => {
     const browserName = get(useragent, 'browser', 'name');
     if (isValidIconName(browserName)) return SourceIcons[browserName];
+
+    // Handle variants like 'Mobile Chrome', 'Chrome WebView' or 'Chrome Headless':
+    const browserNamePart = browserName?.split(' ').find(isValidIconName);
+    if (browserNamePart) return SourceIcons[browserNamePart];
 
     const uaStrings = useragent.ua.match(/[A-Za-z]+/g) || [];
 
@@ -130,35 +140,19 @@ const getIcon = (useragent: IUAParser.IResult) => {
     }
 };
 
-function checkForElectron(userAgent: IUAParser.IResult) {
-    const electronVersion = userAgent.ua.match(/Electron\/(\S+)/);
-
-    if (electronVersion) {
-        // If we have a browser & an engine, treat the browser as the engine
-        userAgent.engine = userAgent.browser || userAgent.engine;
-        // Treat Electron as the 'browser', replacing any existing browser
-        userAgent.browser = {
-            name: 'Electron',
-            version: electronVersion[1],
-            major: electronVersion[1].split('.')[0]
-        };
-    }
-}
-
-function checkForLadybird(userAgent: IUAParser.IResult) {
-    const ladybirdVersion = userAgent.ua.match(/Ladybird\/(\S+)/);
-
-    if (ladybirdVersion) {
-        // Ladybird UAs include Chrome & WebKit tokens for compatibility, but it's
-        // an independent browser with its own engine.
-        userAgent.browser = {
-            name: 'Ladybird',
-            version: ladybirdVersion[1],
-            major: ladybirdVersion[1].split('.')[0]
-        };
-        userAgent.engine = { name: 'LibWeb', version: undefined };
-    }
-}
+// Ladybird UAs include Chrome & WebKit tokens for compatibility, but it's an
+// independent browser with its own engine. UAParser knows Ladybird, but matches
+// those Chrome tokens first.
+const LADYBIRD_EXTENSION = {
+    browser: [
+        [/ladybird\/([\w\.]+)/i],
+        [UAParser.BROWSER.VERSION, [UAParser.BROWSER.NAME, 'Ladybird']]
+    ],
+    engine: [
+        [/ladybird\//i],
+        [[UAParser.ENGINE.NAME, 'LibWeb']]
+    ]
+};
 
 export const UNKNOWN_SOURCE = {
     ua: '',
@@ -179,10 +173,7 @@ export const MANUALLY_SENT_SOURCE = {
 export const parseSource = (userAgentHeader: string | undefined): TrafficSource => {
     if (!userAgentHeader) return UNKNOWN_SOURCE;
 
-    const useragent = new UAParser(userAgentHeader).getResult();
-
-    checkForElectron(useragent);
-    checkForLadybird(useragent);
+    const useragent = new UAParser(userAgentHeader, LADYBIRD_EXTENSION).getResult();
 
     return {
         ua: useragent.ua,

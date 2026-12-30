@@ -15,7 +15,8 @@ const LINUX_LADYBIRD = 'Mozilla/5.0 (X11; Linux x86_64) Ladybird/2026.47.7 Apple
 const OSX_LADYBIRD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Ladybird/2026.47.7 AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
 
 const ANDROID_CHROME = 'Mozilla/5.0 (Linux; Android 4.2.1; en-us; Nexus 5 Build/JOP40D) AppleWebKit/535.19 (KHTML, like Gecko; googleweblight) Chrome/38.0.1025.166 Mobile Safari/535.19';
-const IPHONE_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 11_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/11.0 Mobile/15E148 Safari/604.1';
+const ANDROID_WEBVIEW = 'Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36';
+const IPHONE_SAFARI ='Mozilla/5.0 (iPhone; CPU iPhone OS 11_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/11.0 Mobile/15E148 Safari/604.1';
 
 const LINUX_NPM = 'npm/6.4.1 node/v10.13.0 linux x64';
 const GIT = 'git/2.20.1';
@@ -44,7 +45,7 @@ describe('HTTP source parsing', () => {
             it('should parse modern Safari UAs', () => {
                 const source = parseSource(OSX_SAFARI);
 
-                expect(source.summary).to.equal('Safari 12 (Mac OS 10.13)');
+                expect(source.summary).to.equal('Safari 12 (macOS 10.13)');
                 expect(source.icon).to.equal(SourceIcons.Safari);
             });
 
@@ -60,6 +61,20 @@ describe('HTTP source parsing', () => {
 
                 expect(source.summary).to.equal('Edge 74.1 (Windows 10)');
                 expect(source.icon).to.equal(SourceIcons.Edge);
+            });
+
+            it('should parse mobile & embedded browser variants', () => {
+                const androidSource = parseSource(ANDROID_CHROME);
+                expect(androidSource.summary).to.equal('Mobile Chrome 38 (Android 4.2)');
+                expect(androidSource.icon).to.equal(SourceIcons.Chrome);
+
+                const webViewSource = parseSource(ANDROID_WEBVIEW);
+                expect(webViewSource.summary).to.equal('Chrome WebView 120 (Android 10)');
+                expect(webViewSource.icon).to.equal(SourceIcons.Chrome);
+
+                const iPhoneSource = parseSource(IPHONE_SAFARI);
+                expect(iPhoneSource.summary).to.equal('Mobile Safari 11 (iOS 11.4)');
+                expect(iPhoneSource.icon).to.equal(SourceIcons.Safari);
             });
 
             it('should parse Git UA', () => {
@@ -85,11 +100,11 @@ describe('HTTP source parsing', () => {
 
             it('should parse Ladybird UAs', () => {
                 const linuxSource = parseSource(LINUX_LADYBIRD);
-                expect(linuxSource.summary).to.equal('Ladybird 2026.47 (Linux x86_64)');
+                expect(linuxSource.summary).to.equal('Ladybird 2026.47 (Linux)');
                 expect(linuxSource.icon).to.equal(SourceIcons.Ladybird);
 
                 const osxSource = parseSource(OSX_LADYBIRD);
-                expect(osxSource.summary).to.equal('Ladybird 2026.47 (Mac OS 10.15)');
+                expect(osxSource.summary).to.equal('Ladybird 2026.47 (macOS 10.15)');
                 expect(osxSource.icon).to.equal(SourceIcons.Ladybird);
             });
 
@@ -139,7 +154,7 @@ describe('HTTP source parsing', () => {
 
             expect(source.description).to.equal(
                 'This request came from Chrome 70, based on the ' +
-                    'Blink engine. The device is running Linux x86_64, with ' +
+                    'Blink engine. The device is running Linux, with ' +
                     'an amd64 CPU.'
             );
         });
@@ -159,7 +174,7 @@ describe('HTTP source parsing', () => {
 
             expect(source.description).to.equal(
                 'This request came from Ladybird 2026.47, based on the ' +
-                    'LibWeb engine. The device is running Linux x86_64, with ' +
+                    'LibWeb engine. The device is running Linux, with ' +
                     'an amd64 CPU.'
             );
         });
@@ -178,7 +193,7 @@ describe('HTTP source parsing', () => {
             const source = parseSource(ANDROID_CHROME);
 
             expect(source.description).to.equal(
-                'This request came from Chrome 38, based on the ' +
+                'This request came from Mobile Chrome 38, based on the ' +
                     'WebKit 535.19 engine. The device is a LG Nexus 5 mobile phone, ' +
                     'running Android 4.2.'
             );
