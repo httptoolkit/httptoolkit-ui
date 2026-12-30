@@ -16,7 +16,8 @@ const OSX_LADYBIRD = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Ladybird/2
 
 const ANDROID_CHROME = 'Mozilla/5.0 (Linux; Android 4.2.1; en-us; Nexus 5 Build/JOP40D) AppleWebKit/535.19 (KHTML, like Gecko; googleweblight) Chrome/38.0.1025.166 Mobile Safari/535.19';
 const ANDROID_WEBVIEW = 'Mozilla/5.0 (Linux; Android 10; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36';
-const IPHONE_SAFARI ='Mozilla/5.0 (iPhone; CPU iPhone OS 11_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/11.0 Mobile/15E148 Safari/604.1';
+const IPAD_SAFARI = 'Mozilla/5.0 (iPad; CPU OS 17_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Mobile/15E148 Safari/604.1';
+const IPHONE_SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 11_4_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/11.0 Mobile/15E148 Safari/604.1';
 
 const LINUX_NPM = 'npm/6.4.1 node/v10.13.0 linux x64';
 const GIT = 'git/2.20.1';
@@ -176,6 +177,26 @@ describe('HTTP source parsing', () => {
                 'This request came from Ladybird 2026.47, based on the ' +
                     'LibWeb engine. The device is running Linux, with ' +
                     'an amd64 CPU.'
+            );
+        });
+
+        it('should show detailed info for Safari Mac clients', () => {
+            const source = parseSource(OSX_SAFARI);
+
+            expect(source.description).to.equal(
+                'This request came from Safari 12, based on the ' +
+                    'WebKit 605.1 engine. The device is an Apple Macintosh, ' +
+                    'running macOS 10.13.'
+            );
+        });
+
+        it('should show detailed info for iPad clients', () => {
+            const source = parseSource(IPAD_SAFARI);
+
+            expect(source.description).to.equal(
+                'This request came from Mobile Safari 17.1, based on the ' +
+                    'WebKit 605.1 engine. The device is an Apple iPad tablet, ' +
+                    'running iOS 17.1.'
             );
         });
 

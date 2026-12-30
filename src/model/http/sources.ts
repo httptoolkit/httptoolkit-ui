@@ -79,14 +79,11 @@ const getDescription = (useragent: IResult): string | undefined => {
         } engine`
     : '';
 
-    const hardwareDescription =
-            (useragent.device.vendor ? `${useragent.device.vendor} ` : '') +
-            (useragent.device.model ? `${useragent.device.model} ` : '') +
-            (useragent.device.type ?
-                (useragent.device.type === 'mobile' ?
-                    'mobile phone' : useragent.device.type
-                + ' ')
-            : '');
+    const hardwareDescription = [
+        useragent.device.vendor,
+        useragent.device.model,
+        useragent.device.type === 'mobile' ? 'mobile phone' : useragent.device.type
+    ].filter(Boolean).join(' ');
 
     const osDescription = useragent.os.name ?
         `running ${useragent.os.name}${formatVersion(useragent.os.version)}` : '';
