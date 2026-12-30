@@ -2,6 +2,7 @@ import * as dateFns from 'date-fns';
 import { expect } from '../../../test-setup';
 
 import { generateHar, parseHar } from '../../../../src/model/http/har';
+import { writeHar } from '../../../../src/model/http/stream-har';
 import { WebSocketStream } from '../../../../src/model/websockets/websocket-stream';
 import { StreamMessage } from '../../../../src/model/events/stream-message';
 import { RawTunnel } from '../../../../src/model/raw-tunnel';
@@ -10,6 +11,56 @@ import { RTCDataChannel } from '../../../../src/model/webrtc/rtc-data-channel';
 import { RTCMediaTrack } from '../../../../src/model/webrtc/rtc-media-track';
 import { EventsStore } from '../../../../src/model/events/events-store';
 import { getExchangeData, getEventsStore } from '../../unit-test-helpers';
+
+async function streamedHar(events: Parameters<typeof writeHar>[0]) {
+    let json = '';
+    await writeHar(events, async chunk => { json += chunk; });
+    return JSON.parse(json);
+}
+
+describe('Streaming HAR export', () => {
+    it('preserves split UTF-8, JSON escapes and binary data across writes', async () => {
+        const text = 'x'.repeat(48 * 1024 - 1) + '😀"\\\n\0'.repeat(50000);
+        const binary = Buffer.concat([Buffer.alloc(400001, 65), Buffer.from([0xff])]);
+        const events = [
+            getExchangeData({ requestBody: text, responseBody: binary }),
+            getExchangeData({ requestBody: binary, responseBody: text })
+        ];
+        const chunks: string[] = [];
+        let writing = false;
+        await writeHar(events, async chunk => {
+            expect(writing).to.equal(false);
+            writing = true;
+            await Promise.resolve();
+            chunks.push(chunk);
+            writing = false;
+        });
+        expect(chunks.length).to.be.greaterThan(4);
+        const har = JSON.parse(chunks.join(''));
+        expect(har).to.deep.equal(JSON.parse(JSON.stringify(await generateHar(events))));
+        await parseHar(har);
+    });
+
+    it('keeps the original bytes if content decoding fails', async () => {
+        const data = Buffer.from('bad gzip');
+        const headers = { 'content-encoding': 'gzip' };
+        const har = await streamedHar([getExchangeData({
+            requestBody: Buffer.from(data), requestHeaders: headers,
+            responseBody: Buffer.from(data), responseHeaders: headers
+        })]);
+        const { request, response } = har.log.entries[0];
+        for (const content of [request._content, response.content]) {
+            expect(content.encoding).to.equal('base64');
+            expect(content.text).to.equal(data.toString('base64'));
+        }
+    });
+
+    it('preserves empty exports and exchanges without a response', async () => {
+        expect((await streamedHar([])).log.entries).to.deep.equal([]);
+        const events = [getExchangeData({ responseState: 'aborted' })];
+        expect(await streamedHar(events)).to.deep.equal(JSON.parse(JSON.stringify(await generateHar(events))));
+    });
+});
 
 describe('HAR generation', () => {
     it('orders entries chronologically regardless of selection order', async () => {
@@ -84,6 +135,7 @@ describe('HAR generation', () => {
         Object.setPrototypeOf(stream, WebSocketStream.prototype);
 
         const har = await generateHar([stream]);
+        expect(await streamedHar([stream])).to.deep.equal(JSON.parse(JSON.stringify(har)));
         const entry = har.log.entries[0];
 
         expect(entry._webSocketMessages![0].data).to.equal('hi');
@@ -251,6 +303,7 @@ describe('HAR raw tunnel support', () => {
         closeTunnel(tunnel);
 
         const har = await generateHar([tunnel]);
+        expect(await streamedHar([tunnel])).to.deep.equal(JSON.parse(JSON.stringify(har)));
 
         expect(har.log.entries).to.deep.equal([]);
         expect(har.log._rawTunnels).to.deep.equal([{
@@ -410,6 +463,7 @@ describe('HAR WebRTC support', () => {
         });
 
         const har = await generateHar([connection]);
+        expect(await streamedHar([connection])).to.deep.equal(JSON.parse(JSON.stringify(har)));
 
         expect(har.log.entries).to.deep.equal([]);
         expect(har.log._rtcConnections).to.deep.equal([{

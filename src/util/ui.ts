@@ -56,7 +56,7 @@ export const useHotkeys = (keys: string, callback: (event: KeyboardEvent) => voi
 export function saveFile(
     filename: string,
     mimeType: string,
-    content: string | Buffer
+    content: string | Buffer | Blob
 ): void {
     const element = document.createElement('a');
 

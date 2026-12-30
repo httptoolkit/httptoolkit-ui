@@ -98,12 +98,6 @@ export interface HarEntry extends HarFormat.Entry {
     _pinned?: true;
 }
 
-const compareHarEntryStartTimes = (
-    a: Pick<HarFormat.Entry, 'startedDateTime'>,
-    b: Pick<HarFormat.Entry, 'startedDateTime'>
-) => dateFns.parse(a.startedDateTime).getTime() -
-    dateFns.parse(b.startedDateTime).getTime();
-
 // The format of Chrome's _webSocketMessages, which we use for all message streams:
 export interface HarStreamMessage {
     type: 'send' | 'receive'; // From the client's perspective
@@ -178,6 +172,15 @@ export async function generateHar(
     events: readonly ViewableEvent[],
     options: HarGenerationOptions = {}
 ): Promise<Har> {
+    const { exchanges, log } = prepareHar(events, generateHarMessages);
+    const entries = await Promise.all(exchanges.map(e => generateHarHttpEntry(e, options)));
+    return { log: { ...log, entries } };
+}
+
+type MapMessages<T> = (messages: readonly StreamMessage[], origin: HarTimeOrigin) => T;
+
+// Order exchanges before decoding bodies so streaming exports can process one at a time.
+export function prepareHar<T>(events: readonly ViewableEvent[], mapMessages: MapMessages<T>) {
     const [allExchanges, otherEvents] = _.partition(events, e => e.isHttp()) as [
         HttpExchangeView[], CollectedEvent[]
     ];
@@ -193,12 +196,13 @@ export async function generateHar(
     const rtcEvents = otherEvents.filter((e): e is RTCConnection | RTCStream => e.isRTC());
 
     const sourcePages = getSourcesAsHarPages(exchanges);
-    const entries = (await Promise.all(
-        exchanges.map(e => generateHarHttpEntry(e, options))
-    )).sort(compareHarEntryStartTimes);
-    const errorEntries = errors.map(generateHarTlsError);
+    const now = Date.now();
+    exchanges.sort((a, b) =>
+        (a.timingEvents.startTime ?? now) - (b.timingEvents.startTime ?? now)
+    );
 
     return {
+        exchanges,
         log: {
             version: "1.2",
             creator: {
@@ -206,14 +210,13 @@ export async function generateHar(
                 version: UI_VERSION
             },
             pages: sourcePages,
-            entries,
-            _tlsErrors: errorEntries,
+            _tlsErrors: errors.map(generateHarTlsError),
             ...(rawTunnels.length
-                ? { _rawTunnels: rawTunnels.map(generateHarRawTunnel) }
+                ? { _rawTunnels: rawTunnels.map(t => generateHarRawTunnel(t, mapMessages)) }
                 : {}
             ),
             ...(rtcEvents.length
-                ? { _rtcConnections: generateHarRTCConnections(rtcEvents) }
+                ? { _rtcConnections: generateHarRTCConnections(rtcEvents, mapMessages) }
                 : {}
             )
         }
@@ -283,24 +286,7 @@ export function generateHarRequest(
         ));
     }
 
-    const requestEntry: ExtendedHarRequest = {
-        method: request.method,
-        url: request.parsedUrl.toString(),
-        httpVersion: `HTTP/${request.httpVersion || '1.1'}`,
-        cookies: asHarRequestCookies(request.headers),
-        headers: asHarHeaders(request.rawHeaders),
-        ...(request.rawTrailers ? {
-            _trailers: asHarHeaders(request.rawTrailers)
-        } : {}),
-        queryString: Array.from(request.parsedUrl.searchParams.entries()).map(
-            ([paramKey, paramValue]) => ({
-                name: paramKey,
-                value: paramValue
-            })
-        ),
-        headersSize: -1,
-        bodySize: request.body.encodedByteLength
-    };
+    const requestEntry = getHarRequestMetadata(request);
 
     if (request.body.isDecoded()) {
         if (options.droppedBodies?.has(request.body)) {
@@ -332,6 +318,27 @@ export function generateHarRequest(
     }
 
     return requestEntry;
+}
+
+export function getHarRequestMetadata(request: HtkRequest): ExtendedHarRequest {
+    return {
+        method: request.method,
+        url: request.parsedUrl.toString(),
+        httpVersion: `HTTP/${request.httpVersion || '1.1'}`,
+        cookies: asHarRequestCookies(request.headers),
+        headers: asHarHeaders(request.rawHeaders),
+        ...(request.rawTrailers ? {
+            _trailers: asHarHeaders(request.rawTrailers)
+        } : {}),
+        queryString: Array.from(request.parsedUrl.searchParams.entries()).map(
+            ([paramKey, paramValue]) => ({
+                name: paramKey,
+                value: paramValue
+            })
+        ),
+        headersSize: -1,
+        bodySize: request.body.encodedByteLength
+    };
 }
 
 type TextBody = {
@@ -400,21 +407,9 @@ async function generateHarResponse(
     exchange: HttpExchangeView,
     options: HarGenerationOptions
 ): Promise<ExtendedHarResponse> {
-    const { request, response } = exchange;
-
-    if (!response || response === 'aborted') {
-        return {
-            status: 0,
-            statusText: "",
-            httpVersion: "",
-            headers: [],
-            cookies: [],
-            content: { size: 0, mimeType: "application/x-unknown" },
-            redirectURL: "",
-            headersSize: -1,
-            bodySize: -1
-        };
-    }
+    const { response } = exchange;
+    const entry = getHarResponseMetadata(exchange);
+    if (!response || response === 'aborted') return entry;
 
     const decoded = await response.body.waitForDecoding();
 
@@ -445,24 +440,41 @@ async function generateHarResponse(
         };
     }
 
+    Object.assign(entry.content, responseContent, { size: decoded?.byteLength || 0 });
+    if (responseBodyStatus) entry._responseBodyStatus = responseBodyStatus;
+    return entry;
+}
+
+export function getHarResponseMetadata(exchange: HttpExchangeView): ExtendedHarResponse {
+    const { request, response } = exchange;
+
+    if (!response || response === 'aborted') {
+        return {
+            status: 0,
+            statusText: "",
+            httpVersion: "",
+            headers: [],
+            cookies: [],
+            content: { size: 0, mimeType: "application/x-unknown" },
+            redirectURL: "",
+            headersSize: -1,
+            bodySize: -1
+        };
+    }
+
     return {
         status: response.statusCode,
         statusText: response.statusMessage,
         httpVersion: `HTTP/${request.httpVersion || '1.1'}`,
         cookies: asHarResponseCookies(response.headers),
         headers: asHarHeaders(response.rawHeaders),
-        content: Object.assign(
-            {
-                mimeType: getHeaderValue(response.headers, 'content-type') ||
-                    'application/octet-stream',
-                size: decoded?.byteLength || 0
-            },
-            responseContent
-        ),
+        content: {
+            mimeType: getHeaderValue(response.headers, 'content-type') || 'application/octet-stream',
+            size: 0
+        },
         redirectURL: "",
         headersSize: -1,
-        bodySize: response.body.encodedByteLength || 0,
-        ...(responseBodyStatus ? { _responseBodyStatus: responseBodyStatus } : {})
+        bodySize: response.body.encodedByteLength || 0
     };
 }
 
@@ -472,9 +484,8 @@ function getSourcesAsHarPages(exchanges: HttpExchangeView[]): HarFormat.Page[] {
     );
 
     return _.map(exchangesBySource, (exchanges, source) => {
-        const sourceStartTime = Math.min(...exchanges.map(e =>
-            e.timingEvents.startTime ?? Date.now()
-        ), Date.now());
+        const sourceStartTime = exchanges.reduce((earliest, e) =>
+            Math.min(earliest, e.timingEvents.startTime ?? earliest), Date.now());
 
         return {
             id: source,
@@ -489,6 +500,14 @@ async function generateHarHttpEntry(
     exchange: HttpExchangeView,
     options: HarGenerationOptions
 ): Promise<HarEntry> {
+    return {
+        ...getHarEntryMetadata(exchange, generateHarMessages),
+        request: await generateHarRequest(exchange.request, true, options),
+        response: await generateHarResponse(exchange, options)
+    };
+}
+
+export function getHarEntryMetadata<T>(exchange: HttpExchangeView, mapMessages: MapMessages<T>) {
     const { timingEvents } = exchange;
 
     const startTime = timingEvents.startTime ?? Date.now();
@@ -515,8 +534,6 @@ async function generateHarHttpEntry(
         pageref: exchange.request.source.summary,
         startedDateTime: dateFns.format(startTime),
         time: totalDuration,
-        request: await generateHarRequest(exchange.request, true, options),
-        response: await generateHarResponse(exchange, options),
         cache: {},
         timings: {
             blocked: -1,
@@ -531,13 +548,11 @@ async function generateHarHttpEntry(
             wait: Math.max(waitDuration, 0),
             receive: Math.max(receiveDuration, 0)
         },
-        _pinned: exchange.pinned || undefined,
+        _pinned: exchange.pinned ? true as const : undefined,
 
         ...(exchange.isWebSocket() ? {
-            _resourceType: 'websocket',
-            _webSocketMessages: exchange.messages.map((message) =>
-                generateHarStreamMessage(message, timingEvents)
-            ),
+            _resourceType: 'websocket' as const,
+            _webSocketMessages: mapMessages(exchange.messages, timingEvents),
             _webSocketClose: exchange.closeState && exchange.closeState !== 'aborted'
                 ? {
                     code: exchange.closeState.closeCode,
@@ -552,15 +567,21 @@ async function generateHarHttpEntry(
 }
 
 // The relative high-precision timestamp corresponding to an epoch time:
-interface HarTimeOrigin {
+export interface HarTimeOrigin {
     startTime: number;
     startTimestamp: number;
 }
 
-function generateHarStreamMessage(
+const generateHarMessages: MapMessages<HarStreamMessage[]> = (messages, origin) =>
+    messages.map(message => ({
+        ...getHarMessageMetadata(message, origin),
+        data: bufferToString(message.content, message.isBinary ? 'base64' : 'utf8')
+    }));
+
+export function getHarMessageMetadata(
     message: StreamMessage,
     timeOrigin: HarTimeOrigin
-): HarStreamMessage {
+): Omit<HarStreamMessage, 'data'> {
     return {
         // Note that msg.direction is from the perspective of Mockttp, not the client.
         type: message.direction === 'sent'
@@ -570,10 +591,6 @@ function generateHarStreamMessage(
             : unreachableCheck(message.direction),
 
         opcode: message.isBinary ? 2 : 1,
-        data: message.isBinary
-            ? bufferToString(message.content, 'base64')
-            : bufferToString(message.content),
-
         time: getHarEpochSeconds(message.timestamp, timeOrigin)
     };
 }
@@ -597,7 +614,7 @@ function parseHarStreamMessages(messages: HarStreamMessage[] | undefined, startT
         }));
 }
 
-function generateHarRawTunnel(tunnel: RawTunnel): HarRawTunnelEntry {
+function generateHarRawTunnel<T>(tunnel: RawTunnel, mapMessages: MapMessages<T>) {
     const { startTime, connectTimestamp, disconnectTimestamp } = tunnel.timingEvents;
 
     return {
@@ -611,18 +628,17 @@ function generateHarRawTunnel(tunnel: RawTunnel): HarRawTunnelEntry {
         clientPort: tunnel.remotePort,
         hostname: tunnel.upstreamHostname,
         port: tunnel.upstreamPort,
-        messages: tunnel.packets.map((packet) =>
-            generateHarStreamMessage(packet, { startTime, startTimestamp: connectTimestamp })
-        ),
-        ...(tunnel.pinned ? { pinned: true } : {})
+        messages: mapMessages(tunnel.packets, { startTime, startTimestamp: connectTimestamp }),
+        ...(tunnel.pinned ? { pinned: true as const } : {})
     };
 }
 
 // Selected connections are exported with all their streams, while selected streams are
 // exported alone, within their parent connection:
-function generateHarRTCConnections(
-    rtcEvents: Array<RTCConnection | RTCStream>
-): HarRTCConnectionEntry[] {
+function generateHarRTCConnections<T>(
+    rtcEvents: Array<RTCConnection | RTCStream>,
+    mapMessages: MapMessages<T>
+) {
     const selectedEvents = new Set<RTCConnection | RTCStream>(rtcEvents);
     const connections = _.uniq(rtcEvents.map(e => e.isRTCConnection() ? e : e.rtcConnection));
 
@@ -630,14 +646,16 @@ function generateHarRTCConnections(
         connection,
         selectedEvents.has(connection)
             ? connection.streams
-            : connection.streams.filter(stream => selectedEvents.has(stream))
+            : connection.streams.filter(stream => selectedEvents.has(stream)),
+        mapMessages
     ));
 }
 
-function generateHarRTCConnection(
+function generateHarRTCConnection<T>(
     connection: RTCConnection,
-    streams: RTCStream[]
-): HarRTCConnectionEntry {
+    streams: RTCStream[],
+    mapMessages: MapMessages<T>
+) {
     const { connectionEvent, closeState, externalConnection } = connection;
     const { startTime, connectTimestamp } = connectionEvent.timingEvents;
 
@@ -671,10 +689,8 @@ function generateHarRTCConnection(
                 channelId: channel.channelId,
                 label: channel.label,
                 protocol: channel.protocol,
-                messages: channel.messages.map((message) =>
-                    generateHarStreamMessage(message, timeOrigin)
-                ),
-                ...(channel.pinned ? { pinned: true } : {})
+                messages: mapMessages(channel.messages, timeOrigin),
+                ...(channel.pinned ? { pinned: true as const } : {})
             })),
         mediaTracks: streams
             .filter((stream): stream is RTCMediaTrack => stream.isRTCMediaTrack())
@@ -700,10 +716,10 @@ function generateHarRTCConnection(
                             totalBytesReceived
                         };
                     }),
-                    ...(track.pinned ? { pinned: true } : {})
+                    ...(track.pinned ? { pinned: true as const } : {})
                 };
             }),
-        ...(connection.pinned ? { pinned: true } : {})
+        ...(connection.pinned ? { pinned: true as const } : {})
     };
 }
 

@@ -3,6 +3,7 @@ import * as dedent from 'dedent';
 import * as HTTPSnippet from "@httptoolkit/httpsnippet";
 
 import { saveFile } from "../../util/ui";
+import { writeHar } from '../http/stream-har';
 import { isProbablyUtf8 } from "../../util/buffer";
 
 import { HttpExchangeView, MessageBody, ViewableEvent } from "../../types";
@@ -37,17 +38,20 @@ export interface HarSizeEstimate<B = MessageBody> {
     httpBodies: Array<{ body: B, size: number }>;
 }
 
-export async function estimateHarSize(
-    events: ReadonlyArray<ViewableEvent>
-): Promise<HarSizeEstimate> {
-    const bodies = _.flatMap(events, (event): MessageBody[] => event.isHttp()
+function getHttpBodies(events: readonly ViewableEvent[]) {
+    return _.flatMap(events, (event): MessageBody[] => event.isHttp()
         ? [
             event.request.body,
             ...(event.isSuccessfulExchange() ? [event.response.body] : [])
         ]
         : []
     );
-    const httpBodies = await Promise.all(bodies.map(async (body) => {
+}
+
+export async function estimateHarSize(
+    events: ReadonlyArray<ViewableEvent>
+): Promise<HarSizeEstimate> {
+    const httpBodies = await Promise.all(getHttpBodies(events).map(async (body) => {
         const decoded = await body.waitForDecoding();
         return {
             body,
@@ -140,6 +144,51 @@ const saveHar = async (
     const harContent = JSON.stringify(await generateHar(events, options));
     saveFile(filename, 'application/har+json;charset=utf-8', harContent);
 };
+
+type SavePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
+
+export async function exportFilteredHar(
+    events: readonly ViewableEvent[],
+    filename: string,
+    picker = (window as Window & { showSaveFilePicker?: SavePicker }).showSaveFilePicker
+) {
+    // Clearing traffic resets existing body objects in place, even while a save
+    // dialog is open. Don't commit an apparently successful, incomplete export.
+    const nonEmptyBodies = getHttpBodies(events).filter(body => body.encodedByteLength > 0);
+    const checkBodies = () => {
+        if (nonEmptyBodies.some(body => !body.encodedByteLength)) {
+            throw new Error('Captured data was cleared during export. Please try again.');
+        }
+    };
+
+    if (!picker) {
+        // Browsers without direct file access still support segmented Blob downloads.
+        const parts: Blob[] = [];
+        await writeHar(events, async chunk => { parts.push(new Blob([chunk])); });
+        checkBodies();
+        saveFile(filename, 'application/har+json;charset=utf-8', new Blob(parts));
+        return;
+    }
+
+    // Open the picker synchronously with the click, while user activation is available.
+    let file: FileSystemFileHandle;
+    try {
+        file = await picker.call(window, { suggestedName: filename });
+    } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        throw error;
+    }
+
+    const stream = await file.createWritable();
+    try {
+        await writeHar(events, chunk => stream.write(chunk));
+        checkBodies();
+        await stream.close();
+    } catch (error) {
+        await stream.abort().catch(() => {}); // A failed write may already have closed it.
+        throw error;
+    }
+}
 
 export const exportEventsAsBulkHar = async (
     events: ReadonlyArray<ViewableEvent>,
